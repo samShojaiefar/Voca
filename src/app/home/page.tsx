@@ -10,6 +10,7 @@ import {
   Check,
   AlertTriangle,
   Settings,
+  Notebook,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -364,12 +365,20 @@ export default function HomePage() {
         <div className="topbar">
           {" "}
           <h1 className="title ">Home</h1>
-          <button
-            className="accessability-btn setting"
-            onClick={() => router.push("./accessability")}
-          >
-            <Settings color="#2d2d2d" />
-          </button>
+          <div className="btn-container">
+            <button
+              className="accessability-btn"
+              onClick={() => router.push("./notetaker")}
+            >
+              <Notebook color="#2d2d2d" />
+            </button>
+            <button
+              className="accessability-btn setting"
+              onClick={() => router.push("./accessability")}
+            >
+              <Settings color="#2d2d2d" />
+            </button>
+          </div>
         </div>
         {/* =========================================
           RECENT DICTATIONS

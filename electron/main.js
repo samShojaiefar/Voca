@@ -2117,6 +2117,7 @@ function runWhisper(wavPath, lang) {
     }
 
     const rawText = output.trim();
+    console.log(rawText)
 
     // Turn spoken "emoji heart" into ❤️ before showing / pasting it.
     let text = applyEmojiCommands(rawText);

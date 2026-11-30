@@ -1,0 +1,328 @@
+
+/* =================================
+   VOCA NOTE TAKER
+================================= */
+
+.notetaker-subtitle {
+  margin: 7px 0 0;
+  color: #9298a5;
+  font-size: 12px;
+}
+
+.notetaker-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.notetaker-section-header h3 {
+  margin: 0;
+  color: #30333a;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.notetaker-private,
+.notetaker-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #777f8d;
+  font-size: 11px;
+}
+
+.notetaker-private span,
+.notetaker-language-dot {
+  width: 7px;
+  height: 7px;
+  background: #75b58b;
+  border-radius: 50%;
+}
+
+.notetaker-title {
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 10px 0;
+
+  border: none;
+  border-bottom: 1px solid #eef0f4;
+  outline: none;
+
+  background: transparent;
+  color: #171717;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.notetaker-title::placeholder {
+  color: #b0b4bd;
+}
+
+.notetaker-title:focus {
+  border-color: #b8caff;
+}
+
+.notetaker-editor {
+  display: block;
+  width: 100%;
+  min-height: 260px;
+  resize: vertical;
+
+  padding: 15px;
+
+  border: 1px solid #e8eaf0;
+  border-radius: 11px;
+  outline: none;
+
+  background: #fdfdfd;
+  color: #30333a;
+
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.notetaker-editor:focus {
+  border-color: #b8caff;
+  box-shadow: 0 0 0 3px #b8caff22;
+}
+
+.notetaker-editor::placeholder {
+  color: #a4a9b3;
+}
+
+.notetaker-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.notetaker-select {
+  min-height: 36px;
+  padding: 0 12px;
+
+  border: 1px solid #e2e5ec;
+  border-radius: 8px;
+
+  background: #fff;
+  color: #555c69;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.notetaker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 18px;
+}
+
+.notetaker-message {
+  margin: 14px 0 0;
+  color: #477b5b;
+  font-size: 11px;
+}
+
+.notetaker-ai-label {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #f1f4ff;
+  color: #607bb9;
+  font-size: 9px;
+  letter-spacing: .5px;
+}
+
+.notetaker-result {
+  padding: 17px;
+  margin-bottom: 12px;
+
+  border: 1px solid #eef0f4;
+  border-radius: 11px;
+
+  background: #fafbfc;
+}
+
+.notetaker-result:last-child {
+  margin-bottom: 0;
+}
+
+.notetaker-result-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  margin-bottom: 12px;
+
+  color: #343943;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.notetaker-result > p {
+  margin: 0;
+  color: #626b7b;
+  font-size: 12px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notetaker-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+
+  border-radius: 7px;
+  background: #f1f4ff;
+  color: #607bb9;
+  font-size: 11px;
+}
+
+.notetaker-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+
+  padding: 12px 0;
+  border-top: 1px solid #eef0f4;
+}
+
+.notetaker-task-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+
+  border-radius: 7px;
+  background: #edf5ef;
+  color: #548665;
+  font-size: 12px;
+}
+
+.notetaker-task p {
+  margin: 0;
+  color: #444b57;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.notetaker-task small {
+  display: block;
+  margin-top: 5px;
+  color: #9298a5;
+  font-size: 10px;
+}
+
+.notetaker-saved-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  padding: 12px;
+
+  border: 1px solid #eef0f4;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+
+.notetaker-note-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #30333a;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notetaker-note-open strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.notetaker-note-open span {
+  overflow: hidden;
+  color: #858b98;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notetaker-note-open small {
+  color: #a0a5af;
+  font-size: 10px;
+}
+
+.notetaker-footer {
+  margin: 22px 0 0;
+  color: #a0a5af;
+  font-size: 10px;
+  text-align: center;
+}
+
+/* =================================
+   RESPONSIVE
+================================= */
+
+@media (max-width: 600px) {
+  .notetaker-actions {
+    flex-direction: column;
+  }
+
+  .notetaker-actions button {
+    width: 100%;
+  }
+
+  .notetaker-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .notetaker-select {
+    width: 100%;
+  }
+
+  .notetaker-saved-note {
+    align-items: flex-start;
+  }
+}
+
+.notetaker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.notetaker-header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.notetaker-header-left h2 {
+  margin: 0;
+}
+
+.notetaker-header .arrowleft {
+  flex-shrink: 0;
+}

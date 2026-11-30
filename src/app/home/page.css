@@ -1032,12 +1032,10 @@ kbd,
 }
 .setting{
     transition: 2s;
-transform: rotateZ(0deg);
 }
 .setting:hover{
   transition: 2s;
   pointer:pointer;
-transform: rotateZ(360deg);
 }
 .arrowleft{
   transition: 0.5s;
@@ -1046,4 +1044,8 @@ transform: rotateZ(360deg);
 .arrowleft:hover{
   transition: 0.5s;
   transform:translateX(-20px);
+}
+.btn-container{
+  display: flex;
+  gap: 15px;
 }
