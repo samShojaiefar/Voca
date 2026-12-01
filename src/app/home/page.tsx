@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   Settings,
   Notebook,
+  NotebookText,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -370,7 +371,7 @@ export default function HomePage() {
               className="accessability-btn"
               onClick={() => router.push("./notetaker")}
             >
-              <Notebook color="#2d2d2d" />
+              <NotebookText color="#2d2d2d" />
             </button>
             <button
               className="accessability-btn setting"
@@ -469,7 +470,7 @@ export default function HomePage() {
               Re-run setup
             </button>
 
-            <button
+            {/* <button
               className="dashboard-btn"
               onClick={async () => {
                 await voca().resetSetup();
@@ -478,7 +479,7 @@ export default function HomePage() {
               }}
             >
               Reset setup (testing)
-            </button>
+            </button> */}
           </div>
         </section>
       </main>

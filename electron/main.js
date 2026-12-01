@@ -2315,9 +2315,15 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.whenReady().then(async () => {
-  // Auto-grant mic access to our own windows so no OS-level
-  // Chromium permission prompt has to appear (the notch window
-  // is non-focusable and can't be clicked to dismiss one).
+  // Start Voca automatically when the user signs in to Windows
+  if (process.platform === "win32" && app.isPackaged) {
+    app.setLoginItemSettings({
+      openAtLogin: true,
+      openAsHidden: false,
+    });
+  }
+
+  // Auto-grant mic access to our own windows
   session.defaultSession.setPermissionRequestHandler(
     (_webContents, permission, callback) => {
       callback(permission === "media");
@@ -2342,7 +2348,6 @@ app.whenReady().then(async () => {
     app.quit();
   }
 });
-
 app.on("will-quit", () => {
   uIOhook.stop();
 

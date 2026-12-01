@@ -2,10 +2,23 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import "./notetaker.css";
-import { ArrowLeft } from "lucide-react";
+import {
+  ArrowLeft,
+  Copy,
+  Download,
+  Check,
+  Trash2,
+  Plus,
+  Save,
+  WandSparkles,
+  FileText,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
+import "./notetaker.css";
 
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
 
 type Language = "en" | "fa" | "ar" | "es" | "fr" | "it" | "ja";
 
@@ -15,6 +28,17 @@ type Note = {
   content: string;
   updatedAt: number;
 };
+
+type MeetingTask = {
+  text: string;
+  assignee: string | null;
+  deadline: string | null;
+  status: "pending";
+};
+
+// -----------------------------------------------------------------------------
+// Language configuration
+// -----------------------------------------------------------------------------
 
 const LANGUAGE_NAMES: Record<Language, string> = {
   en: "English",
@@ -36,6 +60,12 @@ const WORDS: Record<Language, string[]> = {
   ja: ["です", "ます", "する", "こと", "これ", "それ", "ため", "から"],
 };
 
+const RTL_LANGUAGES: Language[] = ["fa", "ar"];
+
+// -----------------------------------------------------------------------------
+// Language detection
+// -----------------------------------------------------------------------------
+
 function detectLanguage(text: string): Language | null {
   const value = text.trim().toLowerCase();
 
@@ -49,25 +79,22 @@ function detectLanguage(text: string): Language | null {
     return /[پچژگکی]/u.test(value) ? "fa" : "ar";
   }
 
-  const scores = Object.entries(WORDS).reduce(
-    (result, [language, words]) => {
-      if (language === "fa" || language === "ar" || language === "ja") {
-        return result;
-      }
+  const scores: Partial<Record<Language, number>> = {};
 
-      result[language as Language] = words.reduce((score, word) => {
-        const regex = new RegExp(
-          `(^|\\s)${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s|$)`,
-          "gi"
-        );
+  for (const [language, words] of Object.entries(WORDS)) {
+    if (language === "fa" || language === "ar" || language === "ja") {
+      continue;
+    }
 
-        return score + (value.match(regex)?.length ?? 0);
-      }, 0);
+    scores[language as Language] = words.reduce((score, word) => {
+      const regex = new RegExp(
+        `(^|\\s)${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s|$)`,
+        "gi"
+      );
 
-      return result;
-    },
-    {} as Partial<Record<Language, number>>
-  );
+      return score + (value.match(regex)?.length ?? 0);
+    }, 0);
+  }
 
   if (/[ñ¿¡]/i.test(value)) scores.es = (scores.es ?? 0) + 3;
   if (/[œæëÿ]/i.test(value)) scores.fr = (scores.fr ?? 0) + 3;
@@ -82,7 +109,11 @@ function detectLanguage(text: string): Language | null {
   return ranked[0][0] as Language;
 }
 
-function splitSentences(text: string, language: Language) {
+// -----------------------------------------------------------------------------
+// Text processing
+// -----------------------------------------------------------------------------
+
+function splitSentences(text: string, language: Language): string[] {
   const pattern =
     language === "ja"
       ? /[^。！？\n]+[。！？]?/g
@@ -91,7 +122,7 @@ function splitSentences(text: string, language: Language) {
   return text.match(pattern) ?? [];
 }
 
-function cleanText(text: string, language: Language) {
+function cleanText(text: string, language: Language): string {
   const normalized = text
     .replace(/\r\n/g, "\n")
     .replace(/[ \t]+/g, " ")
@@ -101,20 +132,19 @@ function cleanText(text: string, language: Language) {
   const sentences = splitSentences(normalized, language);
   const result: string[] = [];
 
+  const getWords = (value: string) =>
+    new Set(value.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+
   for (const sentence of sentences) {
     const current = sentence.trim();
 
     if (!current) continue;
 
-    const words = (value: string) =>
-      new Set(
-        value.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
-      );
-
-    const currentWords = words(current);
+    const currentWords = getWords(current);
 
     const duplicate = result.some((existing) => {
-      const existingWords = words(existing);
+      const existingWords = getWords(existing);
+
       const intersection = [...currentWords].filter((word) =>
         existingWords.has(word)
       ).length;
@@ -130,53 +160,329 @@ function cleanText(text: string, language: Language) {
   return result.join(" ");
 }
 
-function summarizeText(text: string, language: Language) {
+// -----------------------------------------------------------------------------
+// Summary generation
+// -----------------------------------------------------------------------------
+
+function summarizeText(text: string, language: Language): string {
   const sentences = splitSentences(text, language)
     .map((sentence) => sentence.trim())
-    .filter(Boolean);
+    .filter((sentence) => sentence.length > 20);
 
-  if (sentences.length <= 3) return sentences.join(" ");
+  if (!sentences.length) return "";
 
-  const stopWords = new Set(WORDS[language]);
-
-  const frequencies: Record<string, number> = {};
-
-  for (const sentence of sentences) {
-    const words = sentence.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-
-    for (const word of words) {
-      if (word.length < 2 || stopWords.has(word)) continue;
-      frequencies[word] = (frequencies[word] ?? 0) + 1;
-    }
+  if (sentences.length <= 3) {
+    return sentences.join(" ");
   }
 
-  return sentences
+  const importantTerms: Record<Language, string[]> = {
+    en: [
+      "decided", "agreed", "decision", "deadline", "launch",
+      "project", "completed", "progress", "issue", "problem",
+      "solution", "responsible", "schedule", "meeting", "testing",
+      "team", "budget", "design", "development", "performance",
+      "because", "however", "therefore", "recommend", "ready",
+    ],
+    fa: [
+      "تصمیم", "تصمیم‌گیری", "توافق", "مهلت", "انتشار",
+      "پروژه", "تکمیل", "پیشرفت", "مشکل", "راه‌حل",
+      "مسئول", "برنامه", "جلسه", "آزمایش", "تیم",
+      "بودجه", "طراحی", "توسعه", "عملکرد", "زیرا",
+    ],
+    ar: [
+      "قرار", "اتفق", "القرار", "الموعد", "الإطلاق",
+      "المشروع", "اكتمل", "التقدم", "مشكلة", "حل",
+      "مسؤول", "خطة", "اجتماع", "اختبار", "فريق",
+      "ميزانية", "تصميم", "تطوير", "أداء",
+    ],
+    es: [
+      "decidido", "acordado", "decisión", "fecha límite",
+      "lanzamiento", "proyecto", "problema", "solución",
+      "responsable", "reunión", "equipo",
+    ],
+    fr: [
+      "décidé", "accord", "décision", "date limite",
+      "lancement", "projet", "problème", "solution",
+      "responsable", "réunion", "équipe",
+    ],
+    it: [
+      "deciso", "accordo", "decisione", "scadenza",
+      "lancio", "progetto", "problema", "soluzione",
+      "responsabile", "riunione", "squadra",
+    ],
+    ja: [
+      "決定", "合意", "期限", "公開", "プロジェクト",
+      "問題", "解決", "担当", "会議", "チーム",
+    ],
+  };
+
+  const questionPattern =
+    /^(should we|could we|can we|what if|does anyone|how about|is it|are we|would you)\b/i;
+
+  const instructionPattern =
+    /^(first|second|third|also|finally|next)?\s*,?\s*(finish|complete|prepare|create|update|review|implement|test|check|fix|send|share|contact|coordinate|organize|finalize|investigate|replace|confirm|schedule|build|write|please)\b/i;
+
+  const candidates = sentences
     .map((sentence, index) => {
-      const words = sentence.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+      const lower = sentence.toLowerCase();
+      const words = lower.match(/[\p{L}\p{N}]+/gu) ?? [];
 
-      const useful = words.filter(
-        (word) => word.length >= 2 && !stopWords.has(word)
+      let score = 0;
+
+      for (const term of importantTerms[language]) {
+        if (lower.includes(term.toLowerCase())) score += 2;
+      }
+
+      const usefulWords = words.filter(
+        (word) => word.length > 3 && !WORDS[language].includes(word)
       );
 
-      const score = useful.reduce(
-        (total, word) => total + (frequencies[word] ?? 0),
-        0
-      );
+      score += Math.min(usefulWords.length / 8, 2);
 
-      return {
-        sentence,
-        index,
-        score: useful.length ? score / useful.length : 0,
-      };
+      if (/we will|we'll|let's|we decided|we agreed/i.test(sentence)) {
+        score += 3;
+      }
+
+      if (/\b(because|however|therefore|but)\b/i.test(sentence)) {
+        score += 1;
+      }
+
+      if (questionPattern.test(sentence)) score -= 10;
+      if (instructionPattern.test(sentence)) score -= 10;
+
+      if (sentence.length > 250) score -= 2;
+      if (sentence.length < 45) score -= 1;
+
+      return { sentence, index, score };
     })
+    .filter(
+      (item) =>
+        !questionPattern.test(item.sentence) &&
+        !instructionPattern.test(item.sentence)
+    );
+
+  return candidates
     .sort((a, b) => b.score - a.score)
-    .slice(0, 3)
+    .slice(0, 5)
     .sort((a, b) => a.index - b.index)
     .map((item) => item.sentence)
     .join(" ");
 }
 
-function extractTasks(text: string, language: Language) {
+// -----------------------------------------------------------------------------
+// Task extraction
+// -----------------------------------------------------------------------------
+
+function extractTasks(
+  text: string,
+  language: Language
+): MeetingTask[] {
+  if (language !== "en") {
+    return extractBasicTasks(text, language);
+  }
+
+  const tasks: MeetingTask[] = [];
+
+  let currentSpeaker: string | null = null;
+  let currentAssignee: string | null = null;
+
+  const knownNames = new Set<string>();
+
+  const normalized = text
+    .replace(/\r\n/g, "\n")
+    .replace(
+      /(?<!^)\s+(?=[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?(?:\s+\([^)]*\))?:)/gm,
+      "\n"
+    );
+
+  const lines = normalized
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const deadlinePattern =
+    /\b(?:by\s+)?(?:today|tomorrow|tonight|next week|next month|monday|tuesday|wednesday|thursday|friday|saturday|sunday|this afternoon|this evening|the end of the day|before the meeting|by the end of the day)(?:\s+(?:morning|afternoon|evening))?\b/i;
+
+  const questionPattern =
+    /^(should we|could we|can we|do we|does anyone|what if|is it|are we|would you|how about|why don't we)\b/i;
+
+  const actionPattern =
+    /^(?:please\s+)?(?:finish|complete|prepare|create|update|review|implement|test|check|fix|send|share|contact|coordinate|organize|finalize|investigate|replace|confirm|submit|schedule|design|build|write|ask|add|remove|deploy|document|provide|collect|deliver|attend|ensure|run|set up|follow up|make)\b/i;
+
+  function addTask(
+    rawText: string,
+    assignee: string | null,
+    deadline: string | null
+  ) {
+    let action = rawText
+      .replace(/^[,:\s]+|[.!?؟،]+$/g, "")
+      .trim();
+
+    if (!action || action.length < 5) return;
+    if (questionPattern.test(action)) return;
+
+    action = action.replace(
+      /^(?:first|second|third|also|finally|next)\s*,?\s*/i,
+      ""
+    );
+
+    if (deadline) {
+      action = action.replace(deadline, "").trim();
+      action = action.replace(/\s+(?:and|by)\s*$/i, "").trim();
+    }
+
+    if (!action) return;
+
+    const duplicate = tasks.some(
+      (task) =>
+        task.text.toLowerCase() === action.toLowerCase() &&
+        task.assignee?.toLowerCase() === assignee?.toLowerCase()
+    );
+
+    if (!duplicate) {
+      tasks.push({
+        text: action,
+        assignee,
+        deadline,
+        status: "pending",
+      });
+    }
+  }
+
+  function getDeadline(value: string): string | null {
+    return value.match(deadlinePattern)?.[0] ?? null;
+  }
+
+  function processSentence(sentence: string) {
+    const line = sentence.trim();
+
+    if (!line || questionPattern.test(line)) return;
+
+    const directAssignment = line.match(
+      /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?),\s*(?:please\s+)?(.+)$/i
+    );
+
+    if (directAssignment && knownNames.has(directAssignment[1])) {
+      const assignee = directAssignment[1];
+      const instruction = directAssignment[2].trim();
+
+      currentAssignee = assignee;
+
+      if (actionPattern.test(instruction)) {
+        addTask(instruction, assignee, getDeadline(line));
+        return;
+      }
+    }
+
+    const contextAssignment = line.match(
+      /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?),\s*(?:let's|we need to|your task is|your first task is|your responsibility is)/i
+    );
+
+    if (contextAssignment && knownNames.has(contextAssignment[1])) {
+      currentAssignee = contextAssignment[1];
+      return;
+    }
+
+    const assignedTask = line.match(
+      /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?),\s*(?:your\s+(?:first|second|third)?\s*task\s+is|you(?:'re| are)\s+responsible\s+for)\s+(?:to\s+)?(.+)$/i
+    );
+
+    if (assignedTask) {
+      addTask(
+        assignedTask[2],
+        assignedTask[1],
+        getDeadline(line)
+      );
+      return;
+    }
+
+    const namedAssignment = line.match(
+      /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:will|must|should|needs to|has to)\s+(.+)$/i
+    );
+
+    if (namedAssignment) {
+      addTask(
+        namedAssignment[2],
+        namedAssignment[1],
+        getDeadline(line)
+      );
+      return;
+    }
+
+    const responsibleAssignment = line.match(
+      /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+is responsible for\s+(.+)$/i
+    );
+
+    if (responsibleAssignment) {
+      addTask(
+        responsibleAssignment[2],
+        responsibleAssignment[1],
+        getDeadline(line)
+      );
+      return;
+    }
+
+    const selfAssignment = line.match(
+      /\b(?:I'll|I will|I can|I'm going to)\s+(.+)/i
+    );
+
+    if (selfAssignment) {
+      const action = selfAssignment[1];
+
+      if (actionPattern.test(action)) {
+        addTask(action, currentSpeaker, getDeadline(line));
+      }
+
+      return;
+    }
+
+    const everyoneMatch = line.match(
+      /^everyone\s+(?:should|must|needs to|will)\s+(.+)/i
+    );
+
+    if (everyoneMatch) {
+      addTask(everyoneMatch[1], "Everyone", getDeadline(line));
+      return;
+    }
+
+    if (actionPattern.test(line)) {
+      addTask(line, currentAssignee, getDeadline(line));
+    }
+  }
+
+  for (const originalLine of lines) {
+    let line = originalLine;
+
+    const speakerMatch = line.match(
+      /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)(?:\s*\([^)]*\))?:\s*/
+    );
+
+    if (speakerMatch) {
+      currentSpeaker = speakerMatch[1];
+      knownNames.add(currentSpeaker);
+      line = line.slice(speakerMatch[0].length).trim();
+    }
+
+    if (!line) continue;
+
+    const sentences = line.match(/[^.!?]+[.!?]?/g) ?? [line];
+
+    for (const sentence of sentences) {
+      processSentence(sentence);
+    }
+  }
+
+  return tasks;
+}
+
+// -----------------------------------------------------------------------------
+// Multilingual task extraction fallback
+// -----------------------------------------------------------------------------
+
+function extractBasicTasks(
+  text: string,
+  language: Language
+): MeetingTask[] {
   const patterns: Record<Language, RegExp[]> = {
     en: [
       /\bI need to\s+(.+)/i,
@@ -191,12 +497,16 @@ function extractTasks(text: string, language: Language) {
       /لازم است\s+(.+)/,
       /لازم دارم\s+(.+)/,
       /فراموش نکن(?:ید)?\s+(.+)/,
+      /مسئول(?:یت)?\s+(.+?)\s+(?:است|خواهد بود)/,
+      /(.+?)\s+را\s+(?:بررسی|آماده|تکمیل|ارسال|اصلاح|تهیه|پیگیری)\s+کن(?:م|د|ید|ند)/,
     ],
     ar: [
       /يجب أن\s+(.+)/,
       /يجب علي\s+(.+)/,
       /علي أن\s+(.+)/,
       /لا تنس(?:ى)?\s+(.+)/,
+      /سوف أقوم ب(?:ـ)?(.+)/,
+      /يرجى\s+(.+)/,
     ],
     es: [
       /necesito\s+(.+)/i,
@@ -220,33 +530,41 @@ function extractTasks(text: string, language: Language) {
   };
 
   const deadlines: Record<Language, RegExp> = {
-    en: /\b(today|tomorrow|tonight|next week|next month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i,
-    fa: /(امروز|فردا|پس‌فردا|هفته آینده|ماه آینده)/,
-    ar: /(اليوم|غداً|غدًا|الليلة|الأسبوع القادم|الشهر القادم)/,
+    en: /\b(today|tomorrow|tonight|next week|next month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s+(?:morning|afternoon|evening))?\b/i,
+    fa: /(امروز|فردا|پس‌فردا|هفته آینده|ماه آینده|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|شنبه|یکشنبه)(?:\s*(?:صبح|ظهر|بعدازظهر|عصر|شب))?/,
+    ar: /(اليوم|غداً|غدًا|الليلة|الأسبوع القادم|الشهر القادم|الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت|الأحد)/,
     es: /\b(hoy|mañana|esta noche|próxima semana|próximo mes|lunes|martes|miércoles|jueves|viernes|sábado|domingo)\b/i,
     fr: /\b(aujourd'hui|demain|ce soir|la semaine prochaine|le mois prochain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/i,
     it: /\b(oggi|domani|stasera|la prossima settimana|il prossimo mese|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica)\b/i,
     ja: /(今日|明日|今夜|来週|来月)/,
   };
 
-  const tasks: { text: string; deadline: string | null }[] = [];
+  const tasks: MeetingTask[] = [];
 
   for (const sentence of splitSentences(text, language)) {
+    const current = sentence.trim();
+
     for (const pattern of patterns[language]) {
-      const match = sentence.trim().match(pattern);
+      const match = current.match(pattern);
 
       if (!match) continue;
 
-      const action = language === "ja"
-        ? sentence.trim()
-        : match[1].replace(/[.!?؟。！]+$/, "").trim();
+      const action =
+        language === "ja"
+          ? current
+          : match[1].replace(/[.!?؟。！]+$/, "").trim();
 
       if (!action) break;
 
-      const deadline = sentence.match(deadlines[language])?.[0] ?? null;
+      const deadline = current.match(deadlines[language])?.[0] ?? null;
 
       if (!tasks.some((task) => task.text === action)) {
-        tasks.push({ text: action, deadline });
+        tasks.push({
+          text: action,
+          assignee: null,
+          deadline,
+          status: "pending",
+        });
       }
 
       break;
@@ -256,14 +574,62 @@ function extractTasks(text: string, language: Language) {
   return tasks;
 }
 
+// -----------------------------------------------------------------------------
+// Result action buttons
+// -----------------------------------------------------------------------------
+
+function ResultActions({
+  onCopy,
+  onExport,
+  disabled,
+}: {
+  onCopy: () => void;
+  onExport: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="notetaker-result-actions">
+      <button
+        type="button"
+        className="notetaker-tool-btn"
+        onClick={onCopy}
+        disabled={disabled}
+      >
+        <Copy size={14} />
+        <span>Copy</span>
+      </button>
+
+      <button
+        type="button"
+        className="notetaker-tool-btn notetaker-export-btn"
+        onClick={onExport}
+        disabled={disabled}
+      >
+        <Download size={14} />
+        <span>Export .md</span>
+      </button>
+    </div>
+  );
+}
+
+// -----------------------------------------------------------------------------
+// Main component
+// -----------------------------------------------------------------------------
+
 export default function NoteTaker() {
+  const router = useRouter();
+
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [notes, setNotes] = useState<Note[]>([]);
   const [activeNote, setActiveNote] = useState<string | null>(null);
   const [manualLanguage, setManualLanguage] = useState<Language | "auto">("auto");
   const [message, setMessage] = useState("");
-const router = useRouter();
+
+  // ---------------------------------------------------------------------------
+  // Load saved notes
+  // ---------------------------------------------------------------------------
+
   useEffect(() => {
     try {
       const stored = localStorage.getItem("voca-notes");
@@ -280,6 +646,10 @@ const router = useRouter();
     }
   }, []);
 
+  // ---------------------------------------------------------------------------
+  // Derived values
+  // ---------------------------------------------------------------------------
+
   const detectedLanguage = useMemo(
     () => detectLanguage(content),
     [content]
@@ -290,7 +660,7 @@ const router = useRouter();
       ? detectedLanguage ?? "en"
       : manualLanguage;
 
-  const direction = language === "fa" || language === "ar" ? "rtl" : "ltr";
+  const direction = RTL_LANGUAGES.includes(language) ? "rtl" : "ltr";
 
   const cleaned = useMemo(
     () => cleanText(content, language),
@@ -303,9 +673,43 @@ const router = useRouter();
   );
 
   const tasks = useMemo(
-    () => extractTasks(cleaned, language),
-    [cleaned, language]
+    () => extractTasks(content, language),
+    [content, language]
   );
+
+  const labels = {
+    assignedTo:
+      language === "fa"
+        ? "مسئول"
+        : language === "ar"
+          ? "المسؤول"
+          : "Assigned to",
+
+    deadline:
+      language === "fa"
+        ? "مهلت"
+        : language === "ar"
+          ? "الموعد النهائي"
+          : "Deadline",
+
+    pending:
+      language === "fa"
+        ? "در انتظار"
+        : language === "ar"
+          ? "قيد الانتظار"
+          : "Pending",
+
+    noTasks:
+      language === "fa"
+        ? "هنوز وظیفه‌ای شناسایی نشده است."
+        : language === "ar"
+          ? "لم يتم العثور على مهام بعد."
+          : "No tasks detected yet.",
+  };
+
+  // ---------------------------------------------------------------------------
+  // Note actions
+  // ---------------------------------------------------------------------------
 
   function saveNote() {
     if (!content.trim()) {
@@ -364,6 +768,10 @@ const router = useRouter();
     if (activeNote === id) newNote();
   }
 
+  // ---------------------------------------------------------------------------
+  // Copy and export
+  // ---------------------------------------------------------------------------
+
   async function copyText(text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -373,43 +781,125 @@ const router = useRouter();
     }
   }
 
-  function exportNote() {
-    const markdown = `# ${title || "Untitled note"}\n\n${content}`;
-
-    const blob = new Blob([markdown], {
-      type: "text/markdown;charset=utf-8",
-    });
-
+  function downloadText(
+    text: string,
+    filename: string,
+    type = "text/markdown;charset=utf-8"
+  ) {
+    // BOM helps some Windows applications display UTF-8 RTL text correctly.
+    const blob = new Blob(["\uFEFF", text], { type });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
 
     anchor.href = url;
-    anchor.download = `${(title || "note").replace(/[\\/:*?"<>|]/g, "-")}.md`;
-    anchor.click();
+    anchor.download = filename;
 
-    URL.revokeObjectURL(url);
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    setMessage("Markdown file exported.");
   }
+
+  function safeFilename(name: string) {
+    return name
+      .replace(/[\\/:*?"<>|]/g, "-")
+      .replace(/\s+/g, "-")
+      .trim();
+  }
+
+  function getFilename() {
+    return safeFilename(title || "note") || "note";
+  }
+
+  function getSummaryMarkdown() {
+    const heading = title || "Meeting Summary";
+
+    return [
+      `# ${heading}`,
+      "",
+      "## Summary",
+      "",
+      summary || "No summary available.",
+      "",
+    ].join("\n");
+  }
+
+  function getTasksMarkdown() {
+    const heading = title || "Meeting Tasks";
+
+    if (!tasks.length) {
+      return `# ${heading}\n\nNo tasks detected.\n`;
+    }
+
+    const taskLines = tasks.flatMap((task) => {
+      const details = [
+        task.assignee
+          ? `**${labels.assignedTo}:** ${task.assignee}`
+          : null,
+        task.deadline
+          ? `**${labels.deadline}:** ${task.deadline}`
+          : null,
+      ].filter(Boolean);
+
+      return [
+        `- [ ] ${task.text}`,
+        ...(details.length ? [`  ${details.join(" · ")}`] : []),
+        "",
+      ];
+    });
+
+    return [
+      `# ${heading}`,
+      "",
+      "## Tasks",
+      "",
+      ...taskLines,
+    ].join("\n");
+  }
+
+  function exportNote() {
+    downloadText(
+      `# ${title || "Untitled note"}\n\n${content}`,
+      `${getFilename()}.md`
+    );
+  }
+
+  function exportSummary() {
+    downloadText(
+      getSummaryMarkdown(),
+      `${getFilename()}-summary.md`
+    );
+  }
+
+  function exportTasks() {
+    downloadText(
+      getTasksMarkdown(),
+      `${getFilename()}-tasks.md`
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // UI
+  // ---------------------------------------------------------------------------
 
   return (
     <main className="dashboard notetaker">
+      <div className="topbar">
+        <h1 className="title">Note Taker</h1>
 
+        <button
+          className="accessability-btn arrowleft"
+          onClick={() => router.push("./home")}
+          aria-label="Go back home"
+        >
+          <ArrowLeft color="#2d2d2d" />
+        </button>
+      </div>
 
-<div className="topbar">
-  <h1 className="title">Note Taker</h1>
-
-  <button
-    className="accessability-btn arrowleft"
-    onClick={() => router.push("./home")}
-    aria-label="Go back home"
-  >
-    <ArrowLeft color="#2d2d2d" />
-  </button>
-
-
-</div>
-
-
-
+      {/* Workspace */}
       <section className="dashboard-card">
         <div className="notetaker-section-header">
           <h3>Your workspace</h3>
@@ -434,6 +924,7 @@ const router = useRouter();
           onChange={(event) => setContent(event.target.value)}
           placeholder="Start writing your thoughts..."
           dir={direction}
+          lang={language}
           aria-label="Note content"
           spellCheck
         />
@@ -441,6 +932,7 @@ const router = useRouter();
         <div className="notetaker-toolbar">
           <div className="notetaker-language">
             <span className="notetaker-language-dot" />
+
             <span>
               {manualLanguage === "auto"
                 ? `Auto: ${LANGUAGE_NAMES[language]}`
@@ -457,6 +949,7 @@ const router = useRouter();
             aria-label="Note language"
           >
             <option value="auto">Auto detect</option>
+
             {Object.entries(LANGUAGE_NAMES).map(([code, name]) => (
               <option key={code} value={code}>
                 {name}
@@ -466,15 +959,23 @@ const router = useRouter();
         </div>
 
         <div className="notetaker-actions">
-          <button className="dashboard-btn primary" onClick={saveNote}>
+          <button
+            className="dashboard-btn primary"
+            onClick={saveNote}
+          >
+            <Save size={14} />
             Save note
           </button>
 
           <button
             className="dashboard-btn"
-            onClick={() => setContent(cleaned)}
+            onClick={() => {
+              setContent(cleaned);
+              setMessage("Text cleaned.");
+            }}
             disabled={!content.trim()}
           >
+            <WandSparkles size={14} />
             Clean text
           </button>
 
@@ -483,6 +984,7 @@ const router = useRouter();
             onClick={() => copyText(content)}
             disabled={!content.trim()}
           >
+            <Copy size={14} />
             Copy
           </button>
 
@@ -491,7 +993,16 @@ const router = useRouter();
             onClick={exportNote}
             disabled={!content.trim()}
           >
-            Export Markdown
+            <Download size={14} />
+            Export note
+          </button>
+
+          <button
+            className="dashboard-btn"
+            onClick={newNote}
+          >
+            <Plus size={14} />
+            New note
           </button>
         </div>
 
@@ -502,59 +1013,125 @@ const router = useRouter();
         )}
       </section>
 
+      {/* Text intelligence */}
       <section className="dashboard-card">
         <div className="notetaker-section-header">
           <h3>Text Intelligence</h3>
           <span className="notetaker-ai-label">OFFLINE TOOLS</span>
         </div>
 
-        <div className="notetaker-result">
+        {/* Summary */}
+        <div
+          className="notetaker-result"
+          dir={direction}
+          lang={language}
+        >
           <div className="notetaker-result-heading">
-            <span>Summary</span>
-            <button
-              className="copy-btn"
-              onClick={() => copyText(summary)}
+            <div className="notetaker-result-title">
+              <FileText size={15} />
+              <span>
+                {language === "fa"
+                  ? "خلاصه"
+                  : language === "ar"
+                    ? "الملخص"
+                    : "Summary"}
+              </span>
+            </div>
+
+            <ResultActions
+              onCopy={() => copyText(summary)}
+              onExport={exportSummary}
               disabled={!summary}
-            >
-              Copy
-            </button>
+            />
           </div>
 
-          <p dir={direction}>
-            {summary || "Your summary will appear here."}
+          <p className="notetaker-summary-text">
+            {summary ||
+              (language === "fa"
+                ? "خلاصه متن شما اینجا نمایش داده می‌شود."
+                : language === "ar"
+                  ? "سيظهر ملخص النص هنا."
+                  : "Your summary will appear here.")}
           </p>
         </div>
 
-        <div className="notetaker-result">
+        {/* Tasks */}
+        <div
+          className="notetaker-result"
+          dir={direction}
+          lang={language}
+        >
           <div className="notetaker-result-heading">
-            <span>Extracted tasks</span>
-            <span className="notetaker-count">{tasks.length}</span>
+            <div className="notetaker-result-title">
+              <Check size={15} />
+              <span>
+                {language === "fa"
+                  ? "وظایف استخراج‌شده"
+                  : language === "ar"
+                    ? "المهام المستخرجة"
+                    : "Extracted tasks"}
+              </span>
+
+              <span className="notetaker-count">
+                {tasks.length}
+              </span>
+            </div>
+
+            <ResultActions
+              onCopy={() => copyText(getTasksMarkdown())}
+              onExport={exportTasks}
+              disabled={!tasks.length}
+            />
           </div>
 
           {tasks.length ? (
             tasks.map((task, index) => (
-              <div className="notetaker-task" key={`${index}-${task.text}`}>
-                <span className="notetaker-task-icon">✓</span>
-                <div dir={direction}>
+              <div
+                className="notetaker-task"
+                key={`${index}-${task.text}`}
+                dir={direction}
+              >
+                <span className="notetaker-task-icon">
+                  <Check size={13} />
+                </span>
+
+                <div className="notetaker-task-content">
                   <p>{task.text}</p>
-                  {task.deadline && (
-                    <small>Deadline: {task.deadline}</small>
-                  )}
+
+                  <div className="notetaker-task-meta">
+                    {task.assignee && (
+                      <small>
+                        {labels.assignedTo}: {task.assignee}
+                      </small>
+                    )}
+
+                    {task.deadline && (
+                      <small>
+                        {labels.deadline}: {task.deadline}
+                      </small>
+                    )}
+
+                    <small>{labels.pending}</small>
+                  </div>
                 </div>
               </div>
             ))
           ) : (
             <div className="history-empty">
-              No tasks detected yet.
+              {labels.noTasks}
             </div>
           )}
         </div>
       </section>
 
+      {/* Saved notes */}
       <section className="dashboard-card">
         <div className="notetaker-section-header">
           <h3>Your notes</h3>
-          <span className="notetaker-count">{notes.length}</span>
+
+          <span className="notetaker-count">
+            {notes.length}
+          </span>
         </div>
 
         {notes.length === 0 ? (
@@ -564,24 +1141,29 @@ const router = useRouter();
         ) : (
           <div className="history-list">
             {notes.map((note) => (
-              <div className="notetaker-saved-note" key={note.id}>
+              <div
+                className="notetaker-saved-note"
+                key={note.id}
+              >
                 <button
                   className="notetaker-note-open"
                   onClick={() => openNote(note)}
                 >
                   <strong>{note.title}</strong>
+
                   <span>{note.content.slice(0, 100)}</span>
+
                   <small>
                     {new Date(note.updatedAt).toLocaleString()}
                   </small>
                 </button>
 
                 <button
-                  className="copy-btn"
+                  className="notetaker-delete-btn"
                   onClick={() => deleteNote(note.id)}
                   aria-label={`Delete ${note.title}`}
                 >
-                  Delete
+                  <Trash2 size={15} />
                 </button>
               </div>
             ))}
