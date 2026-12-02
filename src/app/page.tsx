@@ -1,6 +1,7 @@
 
 "use client";
 
+import { sendAudioToVoca } from "@/lib/audio";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const TARGET_SAMPLE_RATE = 16000;
@@ -487,39 +488,18 @@ export default function Home() {
   }, []);
 
   // Convert captured audio to WAV and send to Whisper.
-  function flushAndSend(): boolean {
-    const audioCtx = audioCtxRef.current;
-    const chunks = chunksRef.current;
+async function flushAndSend(): Promise<boolean> {
+  const audioCtx = audioCtxRef.current;
+  const chunks = chunksRef.current;
 
-    chunksRef.current = [];
+  chunksRef.current = [];
 
-    if (!audioCtx || chunks.length === 0) return false;
-
-    const totalLength = chunks.reduce((sum, c) => sum + c.length, 0);
-
-    const merged = new Float32Array(totalLength);
-
-    let offset = 0;
-
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.length;
-    }
-
-    const downsampled = downsampleBuffer(
-      merged,
-      audioCtx.sampleRate,
-      TARGET_SAMPLE_RATE,
-    );
-
-    const pcm16 = floatTo16BitPCM(downsampled);
-
-    const wav = encodeWav(pcm16, TARGET_SAMPLE_RATE);
-
-    window.voca?.sendAudioBuffer?.(wav);
-
-    return true;
+  if (!audioCtx || chunks.length === 0) {
+    return false;
   }
+
+  return sendAudioToVoca(chunks, audioCtx.sampleRate);
+}
 
   // Listen for Alt key state.
   useEffect(() => {
