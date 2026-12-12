@@ -1,0 +1,75 @@
+.meeting-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.meeting-record-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+
+  border: none;
+  border-radius: 9px;
+
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.meeting-record-btn.start {
+  background: #4c6eb5;
+}
+
+.meeting-record-btn.stop {
+  background: #c45d56;
+}
+
+.meeting-record-btn:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+.meeting-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #c45d56;
+  font-size: 12px;
+}
+
+.meeting-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c45d56;
+  animation: meeting-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes meeting-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-live-dot {
+    animation: none;
+  }
+}
+
+.meeting-transcript {
+  min-height: 180px;
+}
+
+.meeting-result-label {
+  margin: 14px 0 6px;
+  color: #343943;
+  font-size: 12px;
+  font-weight: 600;
+}

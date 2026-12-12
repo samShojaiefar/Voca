@@ -5,6 +5,29 @@ body {
   background: transparent;
 }
 
+/* one focus ring for the whole app (4.5:1 on white) */
+:root {
+  --c-focus: #3b6fd4;
+}
+
+/* "html" bumps specificity so it beats single-class `outline:none` resets */
+html :focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 * {
   box-sizing: border-box;
   user-select: none !important;
@@ -49,9 +72,8 @@ body {
   justify-content: center;
 
   width: var(--idle-width, 200px);
-  min-height: var(--idle-h);
+  height: var(--idle-h);
   max-width: 700px;
-  height: auto;
   margin-top: var(--top-offset, 0px);
   border-radius: var(--idle-radius);
 
@@ -97,7 +119,16 @@ body {
   justify-content: center;
   gap: var(--content-gap, 12px);
 
-  animation: notch-content-in 0.3s var(--ease) both;
+  /* "backwards" (not "both") so the idle fade-out below isn't pinned to
+     opacity:1 by the animation's end state */
+  animation: notch-content-in 0.3s var(--ease) backwards;
+}
+
+/* content stays mounted and fades while the notch closes */
+.notch[data-state="idle"] .notch-content {
+  opacity: 0;
+  animation: none;
+  transition: opacity 0.15s ease;
 }
 
 .notch-content-center {
@@ -273,6 +304,9 @@ body {
 .notch-result {
   flex: 1;
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 13px;
   max-width: 700px;
   color: var(--text);
@@ -292,6 +326,11 @@ body {
 .notch[data-state="result"] .notch-result {
   -webkit-mask-image: none;
   mask-image: none;
+}
+
+/* error variant: mic denied, model failed, timeout */
+.notch[data-kind="error"][data-state="result"] .notch-result {
+  color: var(--warn);
 }
 .notch-result-emoji {
   font-size: 22px;
@@ -343,7 +382,8 @@ body {
     transparent 70%
   );
   transform: translateX(-100%);
-  animation: notch-shimmer 1.5s ease-in-out infinite;
+  /* off unless the theme opts in with --shimmer-animation */
+  animation: var(--shimmer-animation, none);
 }
 
 @keyframes notch-shimmer {
@@ -353,9 +393,11 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .container,
   .notch,
-  .notch * {
-    animation-duration: 0.01s !important;
+  .notch *,
+  .notch::after {
+    animation: none !important;
     transition-duration: 0.01s !important;
   }
 }
@@ -585,7 +627,7 @@ body {
 
   /* floats this far below the top edge — the Electron window must be at
      least --top-offset + --open-h + a little shadow room tall */
-  --top-offset: 90vh;
+  --top-offset: 12px;
 
   /* small resting pill (set --idle-h to 0px to hide it when idle) */
   --idle-width: 72px;
@@ -671,6 +713,7 @@ body {
   --bar-a: #9eafff;
   --bar-b: #d2deff;
   --shimmer: rgba(158, 175, 255, 0.14);
+  --shimmer-animation: notch-shimmer 1.5s ease-in-out infinite;
 }
 
 /* ---------- classic (the previous look) ---------- */
@@ -704,4 +747,4 @@ body {
   --bar-a: #9eafff;
   --bar-b: #9eafff;
   --shimmer: transparent;
-} 
+}

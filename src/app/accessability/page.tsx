@@ -157,7 +157,7 @@ function LanguageSelect({
 
 
 const voca = () => (window as any).voca;
-const Accessability = () => {
+const Accessibility = () => {
   // ---- accounts ----
 
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -426,10 +426,13 @@ const Accessability = () => {
           {" "}
           <h1 className="title ">Accessibility</h1>
           <button
-            className="accessability-btn arrowleft"
-            onClick={() => router.push("./home")}
+            type="button"
+            className="accessibility-btn arrowleft"
+            aria-label="Back to home"
+            title="Back to home"
+            onClick={() => router.push("/home")}
           >
-            <ArrowLeft color="#2d2d2d" />
+            <ArrowLeft color="#2d2d2d" aria-hidden />
           </button>
         </div>
                       {/* =========================================
@@ -599,4 +602,4 @@ const Accessability = () => {
     </main>
   );
 };
-export default Accessability;
+export default Accessibility;

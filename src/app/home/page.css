@@ -118,7 +118,7 @@
   border: 1px dashed #dfe3eb;
   border-radius: 12px;
 
-  color: #9298a5;
+  color: #6b7280;
   font-size: 12px;
   text-align: center;
 }
@@ -167,8 +167,8 @@
 }
 
 .history-time {
-  color: #969daa;
-  font-size: 10px;
+  color: #6b7280;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -186,7 +186,7 @@
 .copy-btn {
   min-height: 30px;
   padding: 0 10px;
-  font-size: 11px;
+  font-size: 12px;
   color: #626b7b;
 }
 
@@ -218,7 +218,7 @@
   gap: 9px;
 
   color: #555c69;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -233,7 +233,7 @@
 .history-note {
   margin: 13px 0 0;
   color: #9a9fab;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.7;
 }
 
@@ -252,11 +252,7 @@
    FOCUS
 ================================ */
 
-.dashboard button:focus-visible,
-.dashboard input:focus-visible {
-  outline: 3px solid #b8c8ff;
-  outline-offset: 3px;
-}
+/* focus ring: global html :focus-visible in globals.css */
 
 /* ================================
    ANIMATION
@@ -331,8 +327,8 @@
 .language-description {
   margin: -8px 0 24px;
   max-width: 540px;
-  color: #858b98;
-  font-size: 11px;
+  color: #6b7280;
+  font-size: 12px;
   line-height: 1.8;
 }
 
@@ -356,8 +352,8 @@
   padding: 3px 7px;
   border-radius: 5px;
   background: #f1f3f7;
-  color: #9298a5;
-  font-size: 9px;
+  color: #6b7280;
+  font-size: 12px;
   font-weight: 400;
 }
 
@@ -404,10 +400,7 @@
   border-color: #6599c6;
 }
 
-.lang-select-trigger:focus-visible {
-  outline: 3px solid #b8c8ff55;
-  outline-offset: 2px;
-}
+/* focus ring: global html :focus-visible in globals.css */
 
 .lang-select-chevron-open {
   transform: rotate(180deg);
@@ -466,11 +459,11 @@
   background: transparent;
   color: #30333a;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .lang-select-search input::placeholder {
-  color: #a0a5af;
+  color: #6b7280;
 }
 
 /* Options */
@@ -500,7 +493,7 @@
   border-radius: 8px;
 
   color: #555;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 
   transition:
@@ -520,8 +513,8 @@
 
 .lang-select-empty {
   padding: 16px 12px;
-  color: #9298a5;
-  font-size: 11px;
+  color: #6b7280;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -538,8 +531,8 @@
 
 .language-hint {
   margin: 0;
-  color: #9298a5;
-  font-size: 10px;
+  color: #6b7280;
+  font-size: 12px;
   line-height: 1.7;
 }
 
@@ -557,7 +550,7 @@
 
 .language-status {
   color: #477b5b;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* =================================
@@ -673,7 +666,7 @@
 }
 
 .optional-label {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 @media (max-width: 600px) {
@@ -712,7 +705,7 @@
   border-radius: 6px;
 
   color: #34466e;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -818,7 +811,7 @@ kbd,
   height: 14px;
   flex-shrink: 0;
   border-radius: 50%;
-  border: 2px solid #d8dbe3;
+  border: 2px solid #8a909c;
   transition: 0.2s;
 }
 
@@ -961,11 +954,7 @@ kbd,
   border-color: #efb1ac;
 }
 
-.modal-overlay .dashboard-btn:focus-visible,
-.modal .dashboard-btn:focus-visible {
-  outline: 3px solid #b8c8ff;
-  outline-offset: 3px;
-}
+/* focus ring: global html :focus-visible in globals.css */
 
 @keyframes modal-fade-in {
   from {
@@ -1012,14 +1001,22 @@ kbd,
   font-size: 18px;
   line-height: 1;
 }
-.accessability-btn{
+.accessibility-btn{
   border: none;
   cursor: pointer;
   text-align: center;
   display: flex;
   align-items: center;
-  padding: 0 !important;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 10px;
   background-color: transparent;
+  transition: background-color 0.15s ease;
+}
+.accessibility-btn:hover {
+  background-color: rgba(0, 0, 0, 0.05);
 }
 .topbar{
   display: flex;

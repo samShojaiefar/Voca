@@ -20,13 +20,12 @@ select {
 
 .setup-page {
   width: 100%;
-  height: 100vh;
+  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
   background: #FDFDFD;
-  color: #f4f5f7;
-  overflow-y: hidden;
+  overflow: auto;
 }
 .title,
 .setup-title,
@@ -116,36 +115,25 @@ select {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #d8dbe3;
-  transition: 0.2s;
+  /* pending = hollow ring (3:1 against white), done = filled */
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #8a909c;
+  transition:
+    width 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .step-dot-active {
   width: 18px;
   border-radius: 4px;
-
-  background: linear-gradient(
-    135deg,
-    rgba(197, 216, 255, 0.78),
-    rgba(174, 198, 255, 0.48)
-  );
-
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-
-  color: #fff !important;
-  font-size: 16px;
-  font-weight: 500;
-
-  transition: all 0.2s ease;
+  background: #3b6fd4;
+  box-shadow: none;
 }
 
 .step-dot-done {
-  background: linear-gradient(
-    135deg,
-    rgba(207, 221, 249, 0.78),
-    rgba(221, 231, 255, 0.48)
-  );
+  background: #6f93e0;
+  box-shadow: none;
 }
 
 /* =========================================
@@ -606,7 +594,7 @@ select {
   height: 14px;
   flex-shrink: 0;
   border-radius: 50%;
-  border: 2px solid #d8dbe3;
+  border: 2px solid #8a909c;
   transition: 0.2s;
 }
 
@@ -875,7 +863,9 @@ select {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .permission-check {
+  .permission-check,
+  .test-pill-dot,
+  .listening {
     animation: none;
   }
   .permission-progress-fill {
@@ -1153,7 +1143,7 @@ select {
 .keycap-sm {
   padding: 0 6px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .test-layout {
@@ -1190,7 +1180,7 @@ select {
 }
 
 .test-field .test-input::placeholder {
-  color: #b4b9c4;
+  color: #6b7280;
 }
 
 /* status */
@@ -1204,7 +1194,7 @@ select {
   padding: 0;
   background: transparent;
   font-size: 12px;
-  color: #8a909c;
+  color: #6b7280;
   transition: color 0.2s ease;
 }
 
@@ -1231,7 +1221,7 @@ select {
   margin: 0;
   font-size: 12px;
   line-height: 1.7;
-  color: #8a909c;
+  color: #6b7280;
   text-align: center;
 }
 
@@ -1241,4 +1231,38 @@ select {
   color: #000;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+/* keys rendered as <kbd> inherit the key-cap look */
+.keyboard-key kbd {
+  font: inherit;
+  color: inherit;
+}
+
+/* =========================================
+   LANGUAGE SELECT (a11y additions)
+   ========================================= */
+
+.lang-select-menu-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.lang-select-native {
+  margin-inline-start: 12px;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.lang-select-search:focus-within {
+  box-shadow: inset 0 0 0 2px var(--c-focus);
+}
+
+.lang-select-search input:focus-visible {
+  outline: none;
+}
+
+.lang-hint {
+  margin: 6px 2px 0;
+  color: #6b7280;
+  font-size: 12px;
 }

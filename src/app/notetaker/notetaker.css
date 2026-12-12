@@ -1,11 +1,10 @@
-
 /* =================================
    VOCA NOTE TAKER
 ================================= */
 
 .notetaker-subtitle {
   margin: 7px 0 0;
-  color: #9298a5;
+  color: #6b7280;
   font-size: 12px;
 }
 
@@ -34,7 +33,7 @@
   align-items: center;
   gap: 7px;
   color: #777f8d;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .notetaker-private span,
@@ -67,7 +66,7 @@
 }
 
 .notetaker-title::placeholder {
-  color: #b0b4bd;
+  color: #6b7280;
 }
 
 .notetaker-title:focus {
@@ -100,7 +99,7 @@
 }
 
 .notetaker-editor::placeholder {
-  color: #a4a9b3;
+  color: #6b7280;
 }
 
 /* =================================
@@ -126,7 +125,7 @@
   background: #fff;
   color: #555c69;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -156,35 +155,12 @@
 .notetaker-message {
   margin: 14px 0 0;
   color: #477b5b;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* =================================
-   TEXT INTELLIGENCE
+   LOCAL AI
 ================================= */
-
-.notetaker-ai-label {
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: #f1f4ff;
-  color: #607bb9;
-  font-size: 9px;
-  letter-spacing: .5px;
-}
-
-.notetaker-result {
-  padding: 17px;
-  margin-bottom: 12px;
-
-  border: 1px solid #eef0f4;
-  border-radius: 11px;
-
-  background: #fafbfc;
-}
-
-.notetaker-result:last-child {
-  margin-bottom: 0;
-}
 
 .notetaker-result-heading {
   display: flex;
@@ -211,13 +187,147 @@
   flex-shrink: 0;
 }
 
-.notetaker-summary-text {
+.notetaker-suggestion-text {
   margin: 0;
   color: #626b7b;
   font-size: 12px;
   line-height: 1.9;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.notetaker-ai-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #777f8d;
+  font-size: 12px;
+}
+
+.notetaker-ai-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #c9ced8;
+}
+
+.notetaker-ai-status[data-ready="true"] .notetaker-ai-dot {
+  background: #75b58b;
+}
+
+.notetaker-ai-actions {
+  margin-top: 0;
+}
+
+.notetaker-ai-hint {
+  margin: 16px 0 0;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.notetaker-error {
+  margin: 14px 0 0;
+  color: #b4534c;
+  font-size: 12px;
+}
+
+.notetaker-suggestion {
+  margin-top: 16px;
+  padding: 17px;
+
+  border: 1px solid #e2eaff;
+  border-radius: 11px;
+
+  background: #f7f9ff;
+}
+
+/* ASK ABOUT THE NOTE */
+
+.notetaker-ask {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #eef0f4;
+}
+
+.notetaker-ask-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.notetaker-chip {
+  min-height: 30px;
+  padding: 0 11px;
+
+  border: 1px solid #e8eaf0;
+  border-radius: 999px;
+
+  background: #fff;
+  color: #687181;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+
+  transition:
+    background .18s ease,
+    border-color .18s ease,
+    color .18s ease;
+}
+
+.notetaker-chip:hover:not(:disabled) {
+  background: #f5f7fb;
+  border-color: #cfd7e8;
+  color: #303b50;
+}
+
+.notetaker-chip:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+.notetaker-ask-row {
+  display: flex;
+  gap: 9px;
+}
+
+.notetaker-ask-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 13px;
+
+  border: 1px solid #e8eaf0;
+  border-radius: 10px;
+  outline: none;
+
+  background: #fdfdfd;
+  color: #30333a;
+  font: inherit;
+  font-size: 13px;
+}
+
+.notetaker-ask-input:focus {
+  border-color: #b8caff;
+  box-shadow: 0 0 0 3px #b8caff22;
+}
+
+.notetaker-ask-input::placeholder {
+  color: #6b7280;
+}
+
+.notetaker-answer-question {
+  margin: 0 0 8px;
+  color: #343943;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.notetaker-answer-actions {
+  margin-top: 14px;
 }
 
 /* =================================
@@ -246,7 +356,7 @@
   color: #687181;
 
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 
   cursor: pointer;
@@ -289,10 +399,6 @@
   color: #365b9f;
 }
 
-/* =================================
-   TASKS
-================================= */
-
 .notetaker-count {
   display: inline-flex;
   align-items: center;
@@ -305,118 +411,8 @@
   border-radius: 7px;
   background: #f1f4ff;
   color: #607bb9;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.notetaker-task {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-
-  padding: 13px 0;
-  border-top: 1px solid #eef0f4;
-}
-
-.notetaker-task-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-
-  border-radius: 7px;
-  background: #edf5ef;
-  color: #548665;
-}
-
-.notetaker-task-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.notetaker-task p {
-  margin: 0;
-  color: #444b57;
   font-size: 12px;
-  line-height: 1.8;
-  overflow-wrap: anywhere;
-}
-
-.notetaker-task-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 7px;
-}
-
-.notetaker-task-meta small {
-  display: inline-flex;
-  align-items: center;
-
-  padding: 4px 7px;
-
-  border: 1px solid #e9ebf0;
-  border-radius: 5px;
-
-  background: #fff;
-  color: #858c99;
-  font-size: 10px;
-}
-
-/* =================================
-   RTL SUPPORT
-================================= */
-
-.notetaker-result[dir="rtl"] {
-  direction: rtl;
-  text-align: right;
-}
-
-.notetaker-result[dir="rtl"] .notetaker-result-heading {
-  direction: rtl;
-}
-
-.notetaker-result[dir="rtl"] .notetaker-result-title {
-  direction: rtl;
-}
-
-.notetaker-result[dir="rtl"] .notetaker-result-actions {
-  direction: ltr;
-}
-
-.notetaker-result[dir="rtl"] .notetaker-summary-text {
-  direction: rtl;
-  text-align: right;
-  line-height: 2;
-}
-
-.notetaker-result[dir="rtl"] .notetaker-task {
-  flex-direction: row-reverse;
-  text-align: right;
-}
-
-.notetaker-result[dir="rtl"] .notetaker-task-content {
-  text-align: right;
-  direction: rtl;
-}
-
-.notetaker-result[dir="rtl"] .notetaker-task-meta {
-  direction: rtl;
-  justify-content: flex-start;
-}
-
-.notetaker-result[dir="rtl"] .notetaker-task-meta small {
-  direction: rtl;
-  text-align: right;
-}
-
-.notetaker-editor[dir="rtl"],
-.notetaker-title[dir="rtl"] {
-  direction: rtl;
-  text-align: right;
+  font-weight: 600;
 }
 
 /* =================================
@@ -446,7 +442,7 @@
   border: none;
   background: transparent;
   color: #30333a;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -457,15 +453,15 @@
 
 .notetaker-note-open span {
   overflow: hidden;
-  color: #858b98;
-  font-size: 11px;
+  color: #6b7280;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .notetaker-note-open small {
-  color: #a0a5af;
-  font-size: 10px;
+  color: #6b7280;
+  font-size: 12px;
 }
 
 .notetaker-delete-btn {
@@ -481,7 +477,7 @@
   border-radius: 8px;
 
   background: #fff;
-  color: #969daa;
+  color: #6b7280;
   cursor: pointer;
 
   transition: .18s ease;
@@ -499,8 +495,8 @@
 
 .notetaker-footer {
   margin: 22px 0 0;
-  color: #a0a5af;
-  font-size: 10px;
+  color: #6b7280;
+  font-size: 12px;
   text-align: center;
 }
 

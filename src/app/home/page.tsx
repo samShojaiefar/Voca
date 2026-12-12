@@ -12,6 +12,7 @@ import {
   Settings,
   Notebook,
   NotebookText,
+  MessageCircleText,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -368,16 +369,31 @@ export default function HomePage() {
           <h1 className="title ">Home</h1>
           <div className="btn-container">
             <button
-              className="accessability-btn"
-              onClick={() => router.push("./notetaker")}
+              type="button"
+              className="accessibility-btn"
+              aria-label="Note taker"
+              title="Note taker"
+              onClick={() => router.push("/notetaker")}
             >
-              <NotebookText color="#2d2d2d" />
+              <NotebookText color="#2d2d2d" aria-hidden />
+            </button>
+                        <button
+              type="button"
+              className="accessibility-btn"
+              aria-label="Note taker"
+              title="Note taker"
+              onClick={() => router.push("/meeting")}
+            >
+              <MessageCircleText color="#2d2d2d" aria-hidden />
             </button>
             <button
-              className="accessability-btn setting"
-              onClick={() => router.push("./accessability")}
+              type="button"
+              className="accessibility-btn setting"
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => router.push("/accessability")}
             >
-              <Settings color="#2d2d2d" />
+              <Settings color="#2d2d2d" aria-hidden />
             </button>
           </div>
         </div>

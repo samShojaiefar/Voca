@@ -4,10 +4,11 @@
 // no localStorage, no effects. All behaviour comes from useSetup().
 // (LanguageSelect keeps purely local UI state: open / query / highlighted row.)
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import logo from "@/app/assets/logo.png";
 import { CheckIcon, PermissionIcon } from "./SetupIcons";
+import { formatKey } from "@/lib/keys";
 import {
   DESIGNS,
   DOT_STEPS,
@@ -34,9 +35,15 @@ import {
 
 export function StepDots({ step }: { step: Step }) {
   const current = dotIndexForStep(step);
+  const total = DOT_STEPS.length;
+  const position = Math.min(Math.max(current, 0) + 1, total);
 
   return (
-    <div className="step-dots">
+    <div
+      className="step-dots"
+      role="img"
+      aria-label={`Step ${position} of ${total}`}
+    >
       {DOT_STEPS.map((dotStep, index) => {
         let className = "step-dot";
 
@@ -72,6 +79,10 @@ type StepNavProps = {
   nextLabel: string;
   backDisabled?: boolean;
   nextDisabled?: boolean;
+  /** Focus the primary button when the step appears (default true). */
+  primaryAutoFocus?: boolean;
+  /** Enter = primary, Esc = Back when focus isn't in a field (default true). */
+  shortcuts?: boolean;
 };
 
 function StepActions({
@@ -80,7 +91,37 @@ function StepActions({
   nextLabel,
   backDisabled,
   nextDisabled,
+  primaryAutoFocus = true,
+  shortcuts = true,
 }: StepNavProps) {
+  const latest = useRef({ onBack, onNext, backDisabled, nextDisabled });
+  latest.current = { onBack, onNext, backDisabled, nextDisabled };
+
+  useEffect(() => {
+    if (!shortcuts) return;
+
+    function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing) return;
+
+      const target = e.target as HTMLElement | null;
+      const { onBack, onNext, backDisabled, nextDisabled } = latest.current;
+
+      if (e.key === "Escape") {
+        if (target?.closest("input, textarea, select, [role='combobox']")) {
+          return;
+        }
+        if (onBack && !backDisabled) onBack();
+      } else if (e.key === "Enter") {
+        // Focused buttons already handle Enter themselves.
+        if (target && target !== document.body) return;
+        if (onNext && !nextDisabled) onNext();
+      }
+    }
+
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shortcuts]);
+
   return (
     <div className="step-actions">
       {onBack && (
@@ -99,11 +140,78 @@ function StepActions({
         className="finish-btn"
         onClick={onNext}
         disabled={nextDisabled}
+        autoFocus={primaryAutoFocus}
       >
         <span> {nextLabel}</span>
       </button>
     </div>
   );
+}
+
+// Radio-group wrapper for the design / font cards: arrow keys move the
+// selection (like native radios) and only the selected card is a tab stop.
+function RadioCards({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"];
+    if (!keys.includes(e.key)) return;
+
+    const radios = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'),
+    );
+    const i = radios.indexOf(document.activeElement as HTMLElement);
+    if (i === -1) return;
+
+    e.preventDefault();
+
+    let next = i;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      next = (i + 1) % radios.length;
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      next = (i - 1 + radios.length) % radios.length;
+    } else if (e.key === "Home") {
+      next = 0;
+    } else {
+      next = radios.length - 1;
+    }
+
+    radios[next].focus();
+    radios[next].click();
+  }
+
+  return (
+    <div
+      className="design-list"
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+    >
+      {children}
+    </div>
+  );
+}
+
+const MENU_MAX_H = 290; // search row + 220px list + borders
+
+// "Español" -> "espanol": lets "espa" and "españ" both match.
+function normalize(s: string) {
+  return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+// The language's own name (فارسی, 日本語, español) from the browser's
+// built-in data; null for ids that aren't language codes ("auto", "none").
+function nativeName(id: string): string | null {
+  try {
+    const name = new Intl.DisplayNames([id], { type: "language" }).of(id);
+    return name && name.toLowerCase() !== id.toLowerCase() ? name : null;
+  } catch {
+    return null;
+  }
 }
 
 function LanguageSelect<T extends string>({
@@ -112,29 +220,65 @@ function LanguageSelect<T extends string>({
   onChange,
   disabled,
   label,
+  describedBy,
 }: {
   value: T;
   options: { id: T; label: string }[];
   onChange: (id: T) => void;
   disabled?: boolean;
   label: string;
+  describedBy?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const [flip, setFlip] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
 
   const selected = options.find((o) => o.id === value);
 
+  const entries = useMemo(
+    () => options.map((o) => ({ o, native: nativeName(o.id) })),
+    [options],
+  );
+
+  // Prefix matches first, then word-prefix, then substring; matches the
+  // English label or the native name, ignoring diacritics.
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q
-      ? options.filter((o) => o.label.toLowerCase().includes(q))
-      : options;
-  }, [options, query]);
+    const q = normalize(query.trim());
+    if (!q) return entries;
+
+    const scored: [number, (typeof entries)[number]][] = [];
+
+    for (const e of entries) {
+      const hay = [e.o.label, e.native ?? ""].filter(Boolean).map(normalize);
+      let score = -1;
+
+      if (hay.some((h) => h.startsWith(q))) score = 0;
+      else if (
+        hay.some((h) => h.split(/[\s\-(]+/).some((w) => w.startsWith(q)))
+      ) {
+        score = 1;
+      } else if (hay.some((h) => h.includes(q))) score = 2;
+
+      if (score >= 0) scored.push([score, e]);
+    }
+
+    return scored.sort((a, b) => a[0] - b[0]).map(([, e]) => e);
+  }, [entries, query]);
 
   function openMenu() {
     if (disabled) return;
+
+    // Flip upward when there isn't room below the trigger.
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) {
+      const below = window.innerHeight - rect.bottom;
+      setFlip(below < MENU_MAX_H && rect.top > below);
+    }
+
     setQuery("");
     setActive(
       Math.max(
@@ -145,29 +289,57 @@ function LanguageSelect<T extends string>({
     setOpen(true);
   }
 
-  function closeMenu() {
+  // restoreFocus: Escape / choosing put focus back on the trigger; blur
+  // passes false so it never steals focus from wherever the user went.
+  function closeMenu(restoreFocus: boolean) {
+    if (restoreFocus) triggerRef.current?.focus();
     setOpen(false);
     setQuery("");
   }
 
   function choose(id: T) {
     onChange(id);
-    closeMenu();
+    closeMenu(true);
+  }
+
+  // Keep the highlighted row visible (keyboard navigation).
+  useEffect(() => {
+    if (!open) return;
+    document
+      .getElementById(`${listId}-${active}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [open, active, listId]);
+
+  function handleTriggerKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) openMenu();
+    }
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    // Persian / Japanese / Chinese IME: Enter and arrows belong to the IME.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActive((i) => Math.min(i + 1, filtered.length - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActive((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setActive(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      setActive(Math.max(filtered.length - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (filtered[active]) choose(filtered[active].id);
+      if (filtered[active]) choose(filtered[active].o.id);
     } else if (e.key === "Escape") {
       e.preventDefault();
-      closeMenu();
+      e.stopPropagation();
+      closeMenu(true);
     }
   }
 
@@ -177,30 +349,44 @@ function LanguageSelect<T extends string>({
       className={"lang-select" + (disabled ? " lang-select-disabled" : "")}
       onBlur={(e) => {
         if (!rootRef.current?.contains(e.relatedTarget as Node | null)) {
-          closeMenu();
+          closeMenu(false);
         }
       }}
     >
       <button
+        ref={triggerRef}
         type="button"
         className="lang-select-trigger"
         disabled={disabled}
-        aria-label={label}
+        aria-label={`${label}: ${selected?.label ?? "none selected"}`}
+        aria-describedby={describedBy}
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => (open ? closeMenu() : openMenu())}
+        aria-controls={open ? listId : undefined}
+        onClick={() => (open ? closeMenu(false) : openMenu())}
+        onKeyDown={handleTriggerKeyDown}
       >
         <span>{selected?.label ?? "Select…"}</span>
         <ChevronDown size={16} />
       </button>
 
       {open && (
-        <div className="lang-select-menu">
+        <div
+          className={"lang-select-menu" + (flip ? " lang-select-menu-up" : "")}
+        >
           <div className="lang-select-search">
-            <Search size={14} color="#000"/>
+            <Search size={14} color="#000" aria-hidden />
             <input
               autoFocus
               type="text"
+              role="combobox"
+              aria-label={`Search ${label.toLowerCase()}`}
+              aria-expanded={true}
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={
+                filtered.length > 0 ? `${listId}-${active}` : undefined
+              }
               value={query}
               placeholder="Search languages…"
               onChange={(e) => {
@@ -211,31 +397,38 @@ function LanguageSelect<T extends string>({
             />
           </div>
 
-          <ul className="lang-select-list" role="listbox" aria-label={label}>
+          <ul
+            id={listId}
+            className="lang-select-list"
+            role="listbox"
+            aria-label={label}
+          >
             {filtered.length === 0 ? (
               <li className="lang-select-empty">No languages found</li>
             ) : (
-              filtered.map((o, i) => (
+              filtered.map(({ o, native }, i) => (
                 <li
                   key={o.id}
+                  id={`${listId}-${i}`}
                   role="option"
                   aria-selected={o.id === value}
-                  ref={
-                    i === active
-                      ? (el) => el?.scrollIntoView({ block: "nearest" })
-                      : undefined
-                  }
                   className={
                     "lang-select-option" +
                     (i === active ? " lang-select-option-active" : "") +
                     (o.id === value ? " lang-select-option-selected" : "")
                   }
                   onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setActive(i)}
+                  onMouseMove={() => {
+                    if (active !== i) setActive(i);
+                  }}
                   onClick={() => choose(o.id)}
                 >
                   {o.label}
-                  {/* {o.id === value && <CheckIcon />} */}
+                  {native && (
+                    <span className="lang-select-native" lang={o.id} dir="auto">
+                      {native}
+                    </span>
+                  )}
                 </li>
               ))
             )}
@@ -407,7 +600,7 @@ export function CurrentKeyStep({
 
       <div className="current-key-display">
         <div className="keyboard-key key">
-          <span>{currentKey}</span>
+          <kbd>{formatKey(currentKey)}</kbd>
         </div>
       </div>
 
@@ -467,6 +660,7 @@ export function ChangeKeyStep({
         nextLabel={saving ? "Saving…" : "Save →"}
         backDisabled={saving}
         nextDisabled={!selectedKey || saving}
+        shortcuts={false}
       />
     </>
   );
@@ -517,7 +711,14 @@ export function LanguageStep({
         options={secondaryOptions}
         onChange={languages.chooseSecondary}
         disabled={primaryIsAuto}
+        describedBy={primaryIsAuto ? "secondary-lang-hint" : undefined}
       />
+
+      {primaryIsAuto && (
+        <p id="secondary-lang-hint" className="lang-hint">
+          Choose a primary language first
+        </p>
+      )}
 
       <StepActions
         onBack={onBack}
@@ -544,15 +745,23 @@ export function DesignStep({
       <h1 className="setup-title">Choose a design</h1>
 
       <p className="setup-subtitle">
-        Pick how the Voca notch looks while you dictate. You can try it on the
-        next step.
+        Pick how the Voca notch looks while you dictate. You&apos;ll pick a font
+        next.
       </p>
 
-      <div className="design-list">
+      <RadioCards label="Notch design">
         {DESIGNS.map((d) => (
           <button
             key={d.id}
             type="button"
+            role="radio"
+            aria-checked={design.selected === d.id}
+            tabIndex={
+              design.selected === d.id ||
+              !DESIGNS.some((x) => x.id === design.selected)
+                ? 0
+                : -1
+            }
             className={
               "model-option design-option" +
               (design.selected === d.id ? " model-option-selected" : "")
@@ -581,7 +790,7 @@ export function DesignStep({
             </span>
           </button>
         ))}
-      </div>
+      </RadioCards>
 
       <StepActions onBack={onBack} onNext={onNext} nextLabel="Continue →" />
     </>
@@ -605,11 +814,19 @@ export function FontStep({
         Pick the font for the text shown in the Voca notch.
       </p>
 
-      <div className="design-list">
+      <RadioCards label="Notch font">
         {FONTS.map((f) => (
           <button
             key={f.id}
             type="button"
+            role="radio"
+            aria-checked={font.selected === f.id}
+            tabIndex={
+              font.selected === f.id ||
+              !FONTS.some((x) => x.id === font.selected)
+                ? 0
+                : -1
+            }
             className={
               "model-option design-option" +
               (font.selected === f.id ? " model-option-selected" : "")
@@ -632,33 +849,11 @@ export function FontStep({
             </span>
           </button>
         ))}
-      </div>
+      </RadioCards>
 
       <StepActions onBack={onBack} onNext={onNext} nextLabel="Continue →" />
     </>
   );
-}
-
-// keep your existing imports (SetupState, StepActions, etc.)
-
-// uiohook-style key codes -> readable labels
-const KEY_LABELS: Record<string, string> = {
-  "29": "Ctrl",
-  "3613": "Right Ctrl",
-  "42": "Shift",
-  "54": "Right Shift",
-  "56": "Alt",
-  "3640": "Right Alt",
-  "3675": "Win",
-  "3676": "Right Win",
-  "57": "Space",
-  "58": "Caps Lock",
-};
-
-function formatKey(raw: string): string {
-  const match = /^KEYCODE:(\d+)$/i.exec(raw);
-  if (!match) return raw;
-  return KEY_LABELS[match[1]] ?? raw;
 }
 
 export function TestStep({
@@ -709,7 +904,7 @@ export function TestStep({
         </div>
 
         <p className="test-hint">
-          Try saying “search google for weather today” or “emoji heart”.
+          Try saying “emoji heart”, or just say a sentence.
           {showLanguageSwitchHint && (
             <>
               {" "}
@@ -727,6 +922,7 @@ export function TestStep({
         nextLabel={saving ? "Finishing…" : "Finish setup"}
         backDisabled={saving}
         nextDisabled={saving}
+        primaryAutoFocus={false}
       />
     </>
   );
@@ -752,7 +948,9 @@ export function DoneStep({
       <div className="final-key">
         <span>Trigger key</span>
 
-        <div className="keyboard-key small">{currentKey}</div>
+        <div className="keyboard-key small">
+          <kbd>{formatKey(currentKey)}</kbd>
+        </div>
       </div>
 
       <StepActions onNext={onClose} nextLabel="Finish" />

@@ -1,8 +1,13 @@
-
 "use client";
 
 import { sendAudioToVoca } from "@/lib/audio";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -113,7 +118,7 @@ const THEMES: Record<string, ThemeConfig> = {
   notch: {
     visual: "bars",
     bars: 9,
-    processing: "typing",
+    processing: "wave",
     orb: true,
     orbInResult: false,
     label: false,
@@ -123,7 +128,7 @@ const THEMES: Record<string, ThemeConfig> = {
   island: {
     visual: "bars",
     bars: 9,
-    processing: "typing",
+    processing: "wave",
     orb: true,
     orbInResult: false,
     label: false,
@@ -173,6 +178,11 @@ const GOOGLE_SEARCH_PREFIX = "search google for ";
 const BING_SEARCH_PREFIX = "search bing for ";
 
 type NotchState = "idle" | "listening" | "processing" | "result";
+type ResultKind = "info" | "error";
+
+const PROCESSING_TIMEOUT_MS = 30000;
+const MIN_DWELL_MS = 1800;
+const DWELL_MS_PER_CHAR = 60;
 
 // -----------------------------------------------------------------------
 // Visualizer
@@ -211,6 +221,10 @@ function Visualizer({
     let raf = 0;
     let smooth = 0;
 
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+
     const tick = (t: number) => {
       const raw = Math.min(1, levelRef.current * 7);
 
@@ -223,8 +237,8 @@ function Visualizer({
       bars.forEach((bar, i) => {
         if (!bar) return;
 
-        const idle = 0.22 + 0.12 * Math.sin(t / 220 + i * 0.7);
-        const wobble = 0.7 + 0.3 * Math.sin(t / 95 + i * 1.7);
+        const idle = reduced ? 0.22 : 0.22 + 0.12 * Math.sin(t / 220 + i * 0.7);
+        const wobble = reduced ? 1 : 0.7 + 0.3 * Math.sin(t / 95 + i * 1.7);
         const h = Math.min(
           1,
           idle + v * barWeight(i, bars.length) * wobble,
@@ -280,21 +294,19 @@ function ResultContent({ text }: { text: string }) {
 
   if (language) {
     return (
-      <div className="notch-content">
+      <>
         <span className="notch-tag">Language</span>
         <span className="notch-result" dir="auto">
           {language[1]}
         </span>
-      </div>
+      </>
     );
   }
 
   return (
-    <div className="notch-content">
-      <span className="notch-result" dir="auto">
-        {text}
-      </span>
-    </div>
+    <span className="notch-result" dir="auto">
+      {text}
+    </span>
   );
 }
 
@@ -305,6 +317,7 @@ function ResultContent({ text }: { text: string }) {
 export default function Home() {
   const [notchState, setNotchState] = useState<NotchState>("idle");
   const [message, setMessage] = useState("");
+  const [messageKind, setMessageKind] = useState<ResultKind>("info");
   const [theme, setTheme] = useState<string>(ACTIVE_THEME);
   const [fontId, setFontId] = useState<string>("pixel");
 
@@ -324,6 +337,30 @@ export default function Home() {
   const processingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+
+  // Which content the notch last showed, so it can fade out (not vanish)
+  // when the state returns to idle.
+  const shownRef = useRef<"live" | "result">("live");
+
+  // Mirrors notchState so timers can read it without a setState updater.
+  const stateRef = useRef<NotchState>("idle");
+
+  // Show a result (or error) in the notch, then return to idle after a
+  // dwell time that scales with the text length.
+  const showResult = useCallback((text: string, kind: ResultKind = "info") => {
+    setMessage(text);
+    setMessageKind(kind);
+    setNotchState("result");
+
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+    }
+
+    hideTimerRef.current = setTimeout(
+      () => setNotchState("idle"),
+      Math.max(MIN_DWELL_MS, text.length * DWELL_MS_PER_CHAR),
+    );
+  }, []);
 
   // Load theme and font preferences.
   useEffect(() => {
@@ -470,6 +507,10 @@ export default function Home() {
         silentGain.connect(audioCtx.destination);
       } catch (err) {
         console.error("[Voca] Microphone access failed:", err);
+
+        if (!cancelled) {
+          showResult("Microphone unavailable. Check permissions.", "error");
+        }
       }
     }
 
@@ -485,29 +526,38 @@ export default function Home() {
 
       audioCtxRef.current?.close();
     };
-  }, []);
+  }, [showResult]);
 
   // Convert captured audio to WAV and send to Whisper.
-async function flushAndSend(): Promise<boolean> {
-  const audioCtx = audioCtxRef.current;
-  const chunks = chunksRef.current;
+  async function flushAndSend(): Promise<boolean> {
+    const audioCtx = audioCtxRef.current;
+    const chunks = chunksRef.current;
 
-  chunksRef.current = [];
+    chunksRef.current = [];
 
-  if (!audioCtx || chunks.length === 0) {
-    return false;
+    if (!audioCtx || chunks.length === 0) {
+      return false;
+    }
+
+    return sendAudioToVoca(chunks, audioCtx.sampleRate);
   }
-
-  return sendAudioToVoca(chunks, audioCtx.sampleRate);
-}
 
   // Listen for Alt key state.
   useEffect(() => {
-    window.voca?.onAltState((isDown) => {
+    // NOTE: needs onAltState in preload to return an unsubscribe function.
+    const off = window.voca?.onAltState((isDown) => {
       if (isDown) {
         if (hideTimerRef.current) {
           clearTimeout(hideTimerRef.current);
         }
+
+        if (processingTimeoutRef.current) {
+          clearTimeout(processingTimeoutRef.current);
+          processingTimeoutRef.current = null;
+        }
+
+        // Browsers can suspend the context until a user gesture.
+        audioCtxRef.current?.resume();
 
         setMessage("");
         setNotchState("listening");
@@ -520,24 +570,45 @@ async function flushAndSend(): Promise<boolean> {
 
         setNotchState("processing");
 
-        const sent = flushAndSend();
+        flushAndSend()
+          .catch((err) => {
+            console.error("[Voca] Sending audio failed:", err);
+            return null;
+          })
+          .then((sent) => {
+            // A new press started while this one was being sent.
+            if (recordingRef.current) return;
 
-        if (!sent) {
-          setNotchState("idle");
-        } else {
-          if (processingTimeoutRef.current) {
-            clearTimeout(processingTimeoutRef.current);
-          }
+            if (sent === null) {
+              showResult("Couldn't process audio. Try again.", "error");
+              return;
+            }
 
-          processingTimeoutRef.current = setTimeout(() => {
-            setNotchState((current) =>
-              current === "processing" ? "idle" : current,
-            );
-          }, 90000);
-        }
+            // Too short or empty: nothing was sent, so nothing will come back.
+            if (!sent) {
+              setNotchState("idle");
+              return;
+            }
+
+            if (processingTimeoutRef.current) {
+              clearTimeout(processingTimeoutRef.current);
+            }
+
+            processingTimeoutRef.current = setTimeout(() => {
+              processingTimeoutRef.current = null;
+              if (stateRef.current === "processing") {
+                showResult("Took too long. Try again.", "error");
+              }
+            }, PROCESSING_TIMEOUT_MS);
+          });
       }
-    });
-  }, []);
+    }) as unknown as (() => void) | undefined;
+
+    return () => {
+      if (typeof off === "function") off();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showResult]);
 
   // Handle Whisper transcription results.
   useEffect(() => {
@@ -600,16 +671,7 @@ async function flushAndSend(): Promise<boolean> {
         return;
       }
 
-      setMessage(isBlank ? "Try another time" : trimmed);
-      setNotchState("result");
-
-      if (hideTimerRef.current) {
-        clearTimeout(hideTimerRef.current);
-      }
-
-      hideTimerRef.current = setTimeout(() => {
-        setNotchState("idle");
-      }, 1800);
+      showResult(isBlank ? "Try another time" : trimmed);
     });
 
     return () => {
@@ -623,54 +685,73 @@ async function flushAndSend(): Promise<boolean> {
         clearTimeout(processingTimeoutRef.current);
       }
     };
-  }, []);
+  }, [showResult]);
 
   const config = THEMES[theme] ?? THEMES[ACTIVE_THEME];
 
   const live =
     notchState === "listening" || notchState === "processing";
 
+  stateRef.current = notchState;
+
+  if (notchState === "result") shownRef.current = "result";
+  else if (live) shownRef.current = "live";
+
+  const shown = shownRef.current;
+
   return (
     <main className="container">
+      <span className="sr-only" role="status" aria-live="polite">
+        {notchState === "listening"
+          ? config.labels.listening
+          : notchState === "processing"
+            ? config.labels.processing
+            : notchState === "result"
+              ? message
+              : ""}
+      </span>
+
       <div
         ref={notchRef}
         className="notch"
         data-theme={theme}
         data-state={notchState}
+        data-kind={messageKind}
         style={
           {
             "--notch-font": FONT_CSS_VARS[fontId] ?? FONT_CSS_VARS.pixel,
           } as React.CSSProperties
         }
       >
-        {live && (
-          <div key="live" className="notch-content">
-            <Visualizer
-              visual={config.visual}
-              bars={config.bars}
-              processing={config.processing}
-              mode={
-                notchState === "listening"
-                  ? "listening"
-                  : "processing"
-              }
-              levelRef={levelRef}
-              rootRef={notchRef}
-            />
+        {/* Always mounted: CSS fades it at idle instead of unmounting it.
+            The key remounts it when switching live <-> result so the
+            fade-in replays. */}
+        <div key={shown} className="notch-content">
+          {shown === "live" ? (
+            <>
+              <Visualizer
+                visual={config.visual}
+                bars={config.bars}
+                processing={config.processing}
+                mode={
+                  notchState === "processing" ? "processing" : "listening"
+                }
+                levelRef={levelRef}
+                rootRef={notchRef}
+              />
 
-            {config.label && (
-              <span className="notch-label">
-                {notchState === "listening"
-                  ? config.labels.listening
-                  : config.labels.processing}
-              </span>
-            )}
-          </div>
-        )}
-
-        {notchState === "result" && (
-          <ResultContent key="result" text={message} />
-        )}
+              {config.label && (
+                <span className="notch-label">
+                  {notchState === "processing"
+                    ? config.labels.processing
+                    : config.labels.listening}
+                </span>
+              )}
+            </>
+          ) : (
+            <ResultContent text={message} />
+          )}
+        </div>
       </div>
     </main>
   );

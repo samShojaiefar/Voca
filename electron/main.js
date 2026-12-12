@@ -79,6 +79,130 @@ function resolveWhisperBinPath() {
 const WHISPER_BIN_PATH = resolveWhisperBinPath();
 
 // ---------------------------------------------------------------------------
+// Local AI: llama.cpp server + Qwen3-0.6B (used by the Note Taker page)
+// ---------------------------------------------------------------------------
+// Dev layout (next to main.js):
+//   electron/llama/llama-server.exe        <- plus ALL the .dll files from the zip
+//   electron/llama/models/Qwen3-0.6B-Q8_0.gguf
+// Packaged: the same folder is copied to <resources>/llama (see the
+// extraResources entry for "llama" in your electron-builder config).
+//
+// The server only listens on 127.0.0.1. The Note Taker page calls it from
+// the renderer (see llm.ts, which uses the same port).
+
+const LLAMA_DIR = app.isPackaged
+  ? path.join(process.resourcesPath, "llama")
+  : path.join(__dirname, "llama");
+
+const LLAMA_PORT = 8765;
+const LLAMA_MODEL_FILE = "Qwen3-0.6B-Q8_0.gguf";
+
+const LLAMA_BIN_CANDIDATES = [
+  path.join(LLAMA_DIR, `llama-server${exeName}`),
+  path.join(LLAMA_DIR, "bin", `llama-server${exeName}`),
+  path.join(LLAMA_DIR, "build", "bin", `llama-server${exeName}`),
+];
+
+let llamaProc = null;
+let llamaState = "stopped"; // "stopped" | "starting" | "ready" | "error"
+
+function resolveLlamaBinPath() {
+  return LLAMA_BIN_CANDIDATES.find((p) => fs.existsSync(p)) || null;
+}
+
+function startLlamaServer() {
+  if (llamaProc) return; // already running
+
+  const bin = resolveLlamaBinPath();
+  const model = path.join(LLAMA_DIR, "models", LLAMA_MODEL_FILE);
+
+  if (!bin || !fs.existsSync(model)) {
+    llamaState = "error";
+    console.error(
+      "[Voca] Local AI files not found. Expected:\n" +
+        "  - " + LLAMA_BIN_CANDIDATES[0] + "\n" +
+        "  - " + model
+    );
+    return;
+  }
+
+  // Leave some CPU for whisper and the rest of the system.
+  const threads = Math.max(2, Math.floor(os.cpus().length / 2));
+
+  llamaState = "starting";
+  console.log("[Voca] Starting local AI...");
+
+  let proc;
+
+  try {
+    proc = spawn(
+      bin,
+      [
+        "-m", model,
+        "-c", "8192", // context: long meeting transcripts + the answer
+        "-np", "1", // one slot, so all 4096 tokens go to one request
+        "-t", String(threads),
+        "--jinja", // needed to switch Qwen3 thinking off per request
+        "--no-webui",
+        "--host", "127.0.0.1",
+        "--port", String(LLAMA_PORT),
+      ],
+      { windowsHide: true, cwd: path.dirname(bin) }
+    );
+  } catch (err) {
+    llamaState = "error";
+    console.error("[Voca] Failed to start local AI:", err);
+    return;
+  }
+
+  llamaProc = proc;
+
+  const onLog = (data) => {
+    const text = data.toString();
+
+    if (/listening/i.test(text)) {
+      llamaState = "ready";
+      console.log("[Voca] Local AI ready on port", LLAMA_PORT);
+    } else if (/error|failed/i.test(text)) {
+      console.error("[Voca] llama-server:", text.trim());
+    }
+  };
+
+  proc.stdout.on("data", onLog);
+  proc.stderr.on("data", onLog);
+
+  proc.on("error", (err) => {
+    console.error("[Voca] Local AI process error:", err);
+    if (llamaProc === proc) llamaProc = null;
+    llamaState = "error";
+  });
+
+  proc.on("close", (code) => {
+    if (llamaProc === proc) llamaProc = null;
+
+    // "stopped" means we killed it on purpose.
+    if (llamaState !== "stopped") {
+      llamaState = "error";
+      console.error(`[Voca] Local AI exited unexpectedly (code ${code})`);
+    }
+  });
+}
+
+function stopLlamaServer() {
+  llamaState = "stopped";
+
+  if (!llamaProc) return;
+
+  try {
+    llamaProc.kill();
+  } catch (err) {
+    console.error("[Voca] Could not stop local AI:", err);
+  }
+
+  llamaProc = null;
+}
+
+// ---------------------------------------------------------------------------
 // Whisper model options (user picks one during setup)
 // ---------------------------------------------------------------------------
 
@@ -357,6 +481,7 @@ const DEFAULT_CONFIG = {
   accounts: [], // [{ id, name, email, provider }]
   activeAccountId: null,
   saveHistoryToFile: false, // also append dictations to a .md file
+  localAiEnabled: true, // run the local Qwen3 model for the Note Taker
 };
 
 const CONFIG_PATH = path.join(app.getPath("userData"), "voca-config.json");
@@ -999,6 +1124,8 @@ function completeSetupAndLaunchNotch(keyId, modelId) {
     createNotchWindow();
   }
 
+  if (config.localAiEnabled !== false) startLlamaServer();
+
   createMainWindow();
 }
 
@@ -1132,6 +1259,28 @@ function setupIpc() {
   );
 
   ipcMain.handle("get-config", () => config);
+
+  // ---------------------------------------------------------
+  // Local AI (llama.cpp + Qwen3) status and on/off switch
+  // ---------------------------------------------------------
+
+  const localAiStatus = () => ({
+    enabled: config.localAiEnabled !== false,
+    state: llamaState,
+    port: LLAMA_PORT,
+  });
+
+  ipcMain.handle("get-local-ai-status", () => localAiStatus());
+
+  ipcMain.handle("set-local-ai", (_event, on) => {
+    config.localAiEnabled = !!on;
+    saveConfig(config);
+
+    if (config.localAiEnabled) startLlamaServer();
+    else stopLlamaServer();
+
+    return localAiStatus();
+  });
 
   ipcMain.handle("get-model-options", () =>
     MODEL_OPTIONS.map((m) => ({
@@ -2338,6 +2487,9 @@ app.whenReady().then(async () => {
     createTray();
 
     if (config.setupComplete) {
+      // Not awaited: the model loads in the background.
+      if (config.localAiEnabled !== false) startLlamaServer();
+
       createMainWindow();
       createNotchWindow();
     } else {
@@ -2350,6 +2502,7 @@ app.whenReady().then(async () => {
 });
 app.on("will-quit", () => {
   uIOhook.stop();
+  stopLlamaServer();
 
   if (vocaServer) {
     vocaServer.close();

@@ -36,6 +36,7 @@ yarn-error.log*
 # vercel
 .vercel
 /electron/whisper.cpp
+/electron/llama
 # typescript
 *.tsbuildinfo
 next-env.d.ts
