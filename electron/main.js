@@ -22,36 +22,12 @@ const { randomUUID } = require("crypto");
 const { spawn } = require("child_process");
 const { uIOhook, UiohookKey } = require("uiohook-napi");
 
-// ---------------------------------------------------------------------------
-// Whisper.cpp transcription config
-// ---------------------------------------------------------------------------
-// EDIT: in dev, this looks for a `whisper.cpp` folder next to main.js
-// (electron/whisper.cpp/...). Once packaged, it looks inside the app's
-// bundled resources instead — see the extraResources note further down
-// and in the accompanying README for how to wire that up in
-// electron-builder.yml / package.json's "build" config.
-//
-// IMPORTANT for distributing to other users: use the CPU-only whisper.cpp
-// build (whisper-bin-x64.zip from the GitHub releases), NOT a CUDA build.
-// Most end users won't have a compatible NVIDIA GPU/CUDA install, and a
-// CUDA-only binary will fail to even start for them. CPU-only runs on
-// every Windows machine, just somewhat slower.
-//
-// Audio recording happens entirely in the renderer via the browser's own
-// getUserMedia API (Electron is Chromium under the hood) — no sox, no mic
-// npm package, no external recording binary. Whisper.cpp is used ONLY to
-// transcribe the WAV file the renderer hands back.
-
 const WHISPER_DIR = app.isPackaged
   ? path.join(process.resourcesPath, "whisper.cpp")
   : path.join(__dirname, "whisper.cpp");
 
 const exeName = process.platform === "win32" ? ".exe" : "";
 
-// The exact folder layout varies depending on how whisper.cpp was built
-// (a straight `cmake --build build` vs. Visual Studio's Release/Debug
-// subfolders) and older releases name the binary `main` instead of
-// `whisper-cli`. Try the common locations and use whichever exists.
 const WHISPER_BIN_CANDIDATES = [
   path.join(WHISPER_DIR, "build", "bin", `whisper-cli${exeName}`),
   path.join(WHISPER_DIR, "build", "bin", "Release", `whisper-cli${exeName}`),
@@ -69,8 +45,7 @@ function resolveWhisperBinPath() {
     }
   }
 
-  // Nothing found — fall back to the first candidate so the ENOENT error
-  // at least points somewhere sensible, and log every path we tried.
+
   console.error(
     "[Voca] Could not find a whisper.cpp binary. Looked in:\n" +
       WHISPER_BIN_CANDIDATES.map((p) => "  - " + p).join("\n")
@@ -80,18 +55,6 @@ function resolveWhisperBinPath() {
 }
 
 const WHISPER_BIN_PATH = resolveWhisperBinPath();
-
-// ---------------------------------------------------------------------------
-// Local AI: llama.cpp server + Qwen3-0.6B (used by the Note Taker page)
-// ---------------------------------------------------------------------------
-// Dev layout (next to main.js):
-//   electron/llama/llama-server.exe        <- plus ALL the .dll files from the zip
-//   electron/llama/models/Qwen3-0.6B-Q8_0.gguf
-// Packaged: the same folder is copied to <resources>/llama (see the
-// extraResources entry for "llama" in your electron-builder config).
-//
-// The server only listens on 127.0.0.1. The Note Taker page calls it from
-// the renderer (see llm.ts, which uses the same port).
 
 const LLAMA_DIR = app.isPackaged
   ? path.join(process.resourcesPath, "llama")
@@ -108,8 +71,6 @@ const LLAMA_MODEL_URL =
 const LLAMA_MODELS_DIR = path.join(app.getPath("userData"), "models");
 const LLAMA_DOWNLOAD_PATH = path.join(LLAMA_MODELS_DIR, LLAMA_MODEL_FILE);
 
-// Returns the model path if it exists. The old bundled location (dev:
-// electron/llama/models) still works as a fallback.
 function findLlamaModel() {
   const candidates = [
     LLAMA_DOWNLOAD_PATH,
@@ -128,6 +89,8 @@ const LLAMA_BIN_CANDIDATES = [
 let llamaProc = null;
 // "stopped" | "missing" (model not downloaded) | "starting" | "ready" | "error"
 let llamaState = "stopped";
+// Why the last start failed, shown in the app (a packaged app has no console).
+let llamaLastError = "";
 
 // Model download state, polled by the renderer through "get-local-ai-status".
 let llamaDownload = {
@@ -143,6 +106,68 @@ function resolveLlamaBinPath() {
   return LLAMA_BIN_CANDIDATES.find((p) => fs.existsSync(p)) || null;
 }
 
+// Startup output of the local AI is saved here, so a packaged app (no console)
+// can still be diagnosed:  %APPDATA%/<app>/local-ai.log
+const LLAMA_LOG_PATH = path.join(app.getPath("userData"), "local-ai.log");
+
+function llamaLog(line) {
+  try {
+    fs.appendFileSync(
+      LLAMA_LOG_PATH,
+      `[${new Date().toISOString()}] ${line}\n`
+    );
+  } catch {}
+}
+
+function failLlamaStart(message) {
+  llamaState = "error";
+  llamaLastError = message;
+  console.error("[Voca]", message);
+  llamaLog(message);
+}
+
+function markLlamaReady(proc) {
+  if (llamaProc !== proc || llamaState === "ready") return;
+
+  llamaState = "ready";
+  llamaLastError = "";
+  console.log("[Voca] Local AI ready on port", LLAMA_PORT);
+  llamaLog("Ready");
+}
+
+// llama-server answers GET /health with 200 once the model is loaded (503
+// while loading). This does not depend on the wording of its log output.
+function waitForLlamaReady(proc) {
+  const startedAt = Date.now();
+
+  const tick = () => {
+    // Stopped, crashed or replaced: nothing left to wait for.
+    if (llamaProc !== proc || llamaState !== "starting") return;
+
+    if (Date.now() - startedAt > 180000) {
+      failLlamaStart("Local AI took too long to start (over 3 minutes).");
+      return;
+    }
+
+    const retry = () => setTimeout(tick, 700);
+
+    const req = http.get(
+      { host: "127.0.0.1", port: LLAMA_PORT, path: "/health", timeout: 2000 },
+      (res) => {
+        res.resume();
+
+        if (res.statusCode === 200) markLlamaReady(proc);
+        else retry();
+      }
+    );
+
+    req.on("timeout", () => req.destroy());
+    req.on("error", retry);
+  };
+
+  setTimeout(tick, 700);
+}
+
 function startLlamaServer() {
   if (llamaProc) return; // already running
 
@@ -152,14 +177,14 @@ function startLlamaServer() {
   // No model yet: not an error, the user can download it from the Note Taker.
   if (!model) {
     llamaState = "missing";
+    llamaLastError = "";
     console.log("[Voca] Local AI model not downloaded yet.");
     return;
   }
 
   if (!bin) {
-    llamaState = "error";
-    console.error(
-      "[Voca] llama-server not found. Expected:\n  - " + LLAMA_BIN_CANDIDATES[0]
+    failLlamaStart(
+      `llama-server${exeName} was not found in the app. Expected: ${LLAMA_BIN_CANDIDATES[0]}`
     );
     return;
   }
@@ -167,6 +192,14 @@ function startLlamaServer() {
   // Leave some CPU for whisper and the rest of the system.
   const threads = Math.max(2, Math.floor(os.cpus().length / 2));
 
+  try {
+    fs.writeFileSync(LLAMA_LOG_PATH, "");
+  } catch {}
+
+  llamaLog(`Starting ${bin}`);
+  llamaLog(`Model: ${model}`);
+
+  llamaLastError = "";
   llamaState = "starting";
   console.log("[Voca] Starting local AI...");
 
@@ -188,20 +221,23 @@ function startLlamaServer() {
       { windowsHide: true, cwd: path.dirname(bin) }
     );
   } catch (err) {
-    llamaState = "error";
-    console.error("[Voca] Failed to start local AI:", err);
+    failLlamaStart(`Failed to start local AI: ${err.message}`);
     return;
   }
 
   llamaProc = proc;
 
+  // Last bit of output, used to explain an unexpected exit.
+  let tail = "";
+
   const onLog = (data) => {
     const text = data.toString();
 
-    if (/listening/i.test(text)) {
-      llamaState = "ready";
-      console.log("[Voca] Local AI ready on port", LLAMA_PORT);
-    } else if (/error|failed/i.test(text)) {
+    tail = (tail + text).slice(-1000);
+    llamaLog(text.trim());
+
+    if (/listening/i.test(text)) markLlamaReady(proc);
+    else if (/error|failed/i.test(text)) {
       console.error("[Voca] llama-server:", text.trim());
     }
   };
@@ -210,20 +246,31 @@ function startLlamaServer() {
   proc.stderr.on("data", onLog);
 
   proc.on("error", (err) => {
-    console.error("[Voca] Local AI process error:", err);
     if (llamaProc === proc) llamaProc = null;
-    llamaState = "error";
+    failLlamaStart(`Local AI process error: ${err.message}`);
   });
 
   proc.on("close", (code) => {
     if (llamaProc === proc) llamaProc = null;
 
     // "stopped" means we killed it on purpose.
-    if (llamaState !== "stopped") {
-      llamaState = "error";
-      console.error(`[Voca] Local AI exited unexpectedly (code ${code})`);
-    }
+    if (llamaState === "stopped") return;
+
+    // 0xC0000135: Windows could not find a DLL that llama-server needs.
+    const missingDll = code === 3221225781 || code === -1073741515;
+
+    const lastLines = tail.trim().split("\n").slice(-3).join(" ").slice(0, 300);
+
+    failLlamaStart(
+      `Local AI exited unexpectedly (code ${code}).` +
+        (missingDll
+          ? " A DLL next to llama-server.exe is missing."
+          : "") +
+        (lastLines ? ` ${lastLines}` : "")
+    );
   });
+
+  waitForLlamaReady(proc);
 }
 
 // ---------------------------------------------------------------------------
@@ -1651,6 +1698,7 @@ function setupIpc() {
     state: llamaState,
     port: LLAMA_PORT,
     modelInstalled: !!findLlamaModel(),
+    lastError: llamaLastError,
     download: { ...llamaDownload },
   });
 
