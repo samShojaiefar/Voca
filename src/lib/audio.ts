@@ -46,7 +46,7 @@ export async function resampleAudio(
     inputSampleRate,
   );
 
-  inputBuffer.copyToChannel(input, 0);
+  inputBuffer.copyToChannel(input as any, 0);
 
   const source = offlineContext.createBufferSource();
   source.buffer = inputBuffer;

@@ -158,6 +158,29 @@
   font-size: 12px;
 }
 
+/* RECORD BUTTON */
+
+.notetaker-record-btn[data-recording="true"] {
+  background: #fff2f1;
+  border-color: #f5d6d3;
+  color: #b4534c;
+}
+
+.notetaker-record-btn[data-recording="true"] svg {
+  animation: notetaker-record-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes notetaker-record-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: .35;
+  }
+}
+
 /* =================================
    LOCAL AI
 ================================= */

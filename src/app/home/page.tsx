@@ -43,6 +43,22 @@ type LanguageOption = {
   label: string;
 };
 
+// Local AI model status (see main.js: get-local-ai-status)
+type LocalAiStatus = {
+  enabled: boolean;
+  state: "stopped" | "missing" | "starting" | "ready" | "error";
+  modelInstalled: boolean;
+  download: {
+    state: "idle" | "downloading" | "error";
+    received: number;
+    total: number;
+    error: string | null;
+  };
+};
+
+const formatMegabytes = (bytes: number) =>
+  `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
+
 // ========================================
 // NOTCH DESIGNS
 // Must match setup.types.ts (DESIGNS / DESIGN_STORAGE_KEY / DEFAULT_DESIGN)
@@ -135,6 +151,10 @@ export default function HomePage() {
   // ---- notch font ----
 
   const [font, setFont] = useState<string>("pixel");
+
+  // ---- local AI (model download) ----
+
+  const [aiStatus, setAiStatus] = useState<LocalAiStatus | null>(null);
 
   // ========================================
   // LOAD DATA
@@ -239,6 +259,41 @@ export default function HomePage() {
     window.addEventListener("storage", onStorage);
 
     return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  // Local AI: poll the status. Fast while downloading, slow otherwise.
+  // If main.js is older than this page, aiStatus stays null and the card hides.
+  useEffect(() => {
+    const api = voca();
+
+    if (!api?.getLocalAiStatus) return;
+
+    let cancelled = false;
+    let timer: number | undefined;
+
+    async function refresh() {
+      try {
+        const status: LocalAiStatus = await api.getLocalAiStatus();
+
+        if (cancelled) return;
+
+        setAiStatus(status);
+
+        timer = window.setTimeout(
+          refresh,
+          status.download.state === "downloading" ? 500 : 5000,
+        );
+      } catch {
+        // main.js does not have the local AI handlers yet
+      }
+    }
+
+    refresh();
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   // Apply the chosen font to the whole page, including the clear-history modal.
@@ -351,6 +406,33 @@ export default function HomePage() {
     }
   };
 
+  const startModelDownload = async () => {
+    try {
+      setAiStatus(await voca().downloadLocalAi());
+    } catch (error) {
+      console.error("Failed to start the download:", error);
+    }
+  };
+
+  const cancelModelDownload = async () => {
+    try {
+      setAiStatus(await voca().cancelLocalAiDownload());
+    } catch (error) {
+      console.error("Failed to cancel the download:", error);
+    }
+  };
+
+  // Label for the status pill. Ready only when the server answers.
+  const aiLabel = (() => {
+    if (!aiStatus) return "";
+    if (aiStatus.download.state === "downloading") return "Downloading";
+    if (!aiStatus.modelInstalled) return "Not installed";
+    if (aiStatus.state === "ready") return "Ready";
+    if (aiStatus.state === "starting") return "Starting";
+    if (aiStatus.state === "error") return "Error";
+    return "Off";
+  })();
+
   const fmt = (time: number) =>
     new Date(time).toLocaleTimeString([], {
       hour: "2-digit",
@@ -376,15 +458,6 @@ export default function HomePage() {
               onClick={() => router.push("/notetaker")}
             >
               <NotebookText color="#2d2d2d" aria-hidden />
-            </button>
-                        <button
-              type="button"
-              className="accessibility-btn"
-              aria-label="Note taker"
-              title="Note taker"
-              onClick={() => router.push("/meeting")}
-            >
-              <MessageCircleText color="#2d2d2d" aria-hidden />
             </button>
             <button
               type="button"
@@ -472,6 +545,93 @@ export default function HomePage() {
             starts. Clearing the list also erases the contents of these files.
           </p>
         </section>
+
+        {/* =========================================
+          LOCAL AI (status only, details live in the Note Taker)
+      ========================================= */}
+
+        {aiStatus && aiStatus.state !== "ready" && (
+          <section className="dashboard-card">
+            <div className="dashboard-header">
+              <h2>Local AI</h2>
+
+              <span
+                className="home-ai-status"
+              >
+                <span className="home-ai-dot" />
+                {aiLabel}
+              </span>
+            </div>
+
+            {aiStatus.download.state === "downloading" ? (
+              <div className="home-ai-download">
+                <div className="home-ai-row">
+                  <span>
+                    {aiStatus.download.total > 0
+                      ? `${formatMegabytes(aiStatus.download.received)} / ${formatMegabytes(aiStatus.download.total)}`
+                      : formatMegabytes(aiStatus.download.received)}
+                  </span>
+
+                  <button
+                    type="button"
+                    className="dashboard-btn"
+                    onClick={cancelModelDownload}
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                <div
+                  className="home-ai-progress"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={
+                    aiStatus.download.total
+                      ? Math.round(
+                          (aiStatus.download.received /
+                            aiStatus.download.total) *
+                            100,
+                        )
+                      : undefined
+                  }
+                >
+                  <div
+                    className="home-ai-progress-bar"
+                    style={{
+                      width: aiStatus.download.total
+                        ? `${(aiStatus.download.received / aiStatus.download.total) * 100}%`
+                        : "30%",
+                    }}
+                  />
+                </div>
+              </div>
+            ) : !aiStatus.modelInstalled ? (
+              <>
+                <p className="home-ai-text">
+                  The Note Taker&apos;s local AI is a one-time download of about
+                  640 MB. It runs on your computer and keeps the app small.
+                </p>
+
+                {aiStatus.download.error && (
+                  <p className="home-ai-error" role="alert">
+                    {aiStatus.download.error}
+                  </p>
+                )}
+
+                <div className="dashboard-actions home-ai-actions">
+                  <button
+                    type="button"
+                    className="dashboard-btn"
+                    onClick={startModelDownload}
+                  >
+                    {aiStatus.download.error ? "Try again" : "Download AI"}
+                  </button>
+                </div>
+              </>
+            ) : null}
+          </section>
+        )}
 
         {/* =========================================
           SETUP

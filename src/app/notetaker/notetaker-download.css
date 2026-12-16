@@ -1,0 +1,43 @@
+/* =================================
+   LOCAL AI MODEL DOWNLOAD
+================================= */
+
+.notetaker-download {
+  margin-bottom: 18px;
+  padding: 15px;
+
+  border: 1px solid #e2eaff;
+  border-radius: 11px;
+  background: #f7f9ff;
+}
+
+.notetaker-download .notetaker-actions {
+  margin-top: 12px;
+}
+
+.notetaker-download-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+
+  color: #343943;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.notetaker-progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2eaff;
+}
+
+.notetaker-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: #75b58b;
+  transition: width .4s ease;
+}

@@ -1046,3 +1046,74 @@ kbd,
   display: flex;
   gap: 15px;
 }
+
+/* ================================
+   LOCAL AI CARD (home)
+================================ */
+
+.home-ai-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #777f8d;
+  font-size: 12px;
+}
+
+.home-ai-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #c9ced8;
+}
+
+.home-ai-status[data-ready="true"] .home-ai-dot {
+  background: #75b58b;
+}
+
+.home-ai-text {
+  margin: 0;
+  color: #6b7280;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.home-ai-error {
+  margin: 12px 0 0;
+  color: #b4534c;
+  font-size: 12px;
+}
+
+.home-ai-actions {
+  margin-top: 16px;
+}
+
+.home-ai-download {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.home-ai-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #343943;
+  font-size: 13px;
+}
+
+.home-ai-progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2eaff;
+}
+
+.home-ai-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: #75b58b;
+  transition: width .4s ease;
+}

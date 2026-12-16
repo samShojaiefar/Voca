@@ -24,6 +24,12 @@ contextBridge.exposeInMainWorld("voca", {
   },
 
   // -------------------------------------------------------
+  // Clipboard (Note Taker Copy buttons)
+  // -------------------------------------------------------
+
+  copyText: (text) => ipcRenderer.invoke("copy-text", text),
+
+  // -------------------------------------------------------
   // Config
   // -------------------------------------------------------
 
@@ -32,6 +38,9 @@ contextBridge.exposeInMainWorld("voca", {
   getConfig: () => ipcRenderer.invoke("get-config"),
 
   setTriggerKey: (keyId) => ipcRenderer.invoke("set-trigger-key", keyId),
+
+  // Sticky mode: tap once to start recording, tap again to stop
+  setStickyMode: (on) => ipcRenderer.invoke("set-sticky-mode", on),
 
   getModelOptions: () => ipcRenderer.invoke("get-model-options"),
 
@@ -45,9 +54,6 @@ contextBridge.exposeInMainWorld("voca", {
   // -------------------------------------------------------
   // Permissions (macOS) and setup window
   // -------------------------------------------------------
-openExternal: (url) => ipcRenderer.invoke("open-external", url),
-setMouseCapture: (enabled) => ipcRenderer.send("set-mouse-capture", enabled),
-
   getPermissionStatus: () => ipcRenderer.invoke("get-permission-status"),
 
   openAccessibilitySettings: () =>
@@ -117,6 +123,58 @@ setMouseCapture: (enabled) => ipcRenderer.send("set-mouse-capture", enabled),
   sendAudioBuffer: (arrayBuffer) => {
     ipcRenderer.send("audio-recorded", arrayBuffer);
   },
+
+  // -------------------------------------------------------
+  // Note Taker / Meeting recording: send a WAV, get the transcript back
+  // for this window only (nothing is pasted or saved to history).
+  // -------------------------------------------------------
+
+  transcribeMeetingAudio: (id, arrayBuffer) => {
+    ipcRenderer.send("meeting-audio", id, arrayBuffer);
+  },
+
+  // Speaker detection (Note Taker): whole-recording WAV in, speaker turns out
+  diarizeMeetingAudio: (id, arrayBuffer) => {
+    ipcRenderer.send("meeting-diarize", id, arrayBuffer);
+  },
+
+  onMeetingSpeakers: (callback) => {
+    const handler = (_event, id, turns) => {
+      callback(id, turns);
+    };
+
+    ipcRenderer.on("meeting-speakers", handler);
+
+    return () => {
+      ipcRenderer.removeListener("meeting-speakers", handler);
+    };
+  },
+
+  setSpeakerDetection: (on) => ipcRenderer.invoke("set-speaker-detection", on),
+
+  onMeetingTranscript: (callback) => {
+    const handler = (_event, id, text) => {
+      callback(id, text);
+    };
+
+    ipcRenderer.on("meeting-transcript", handler);
+
+    return () => {
+      ipcRenderer.removeListener("meeting-transcript", handler);
+    };
+  },
+
+  // -------------------------------------------------------
+  // Local AI model download (Note Taker)
+  // -------------------------------------------------------
+
+  getLocalAiStatus: () => ipcRenderer.invoke("get-local-ai-status"),
+
+  downloadLocalAi: () => ipcRenderer.invoke("download-local-ai"),
+
+  cancelLocalAiDownload: () => ipcRenderer.invoke("cancel-local-ai-download"),
+
+  deleteLocalAiModel: () => ipcRenderer.invoke("delete-local-ai-model"),
 
   // -------------------------------------------------------
   // Accounts (main page)

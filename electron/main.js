@@ -14,6 +14,9 @@ const {
 const path = require("path");
 const fs = require("fs");
 const http = require("http");
+const https = require("https");
+const { pipeline } = require("stream");
+const { once } = require("events");
 const os = require("os");
 const { randomUUID } = require("crypto");
 const { spawn } = require("child_process");
@@ -95,7 +98,26 @@ const LLAMA_DIR = app.isPackaged
   : path.join(__dirname, "llama");
 
 const LLAMA_PORT = 8765;
-const LLAMA_MODEL_FILE = "Qwen3-0.6B-Q8_0.gguf";
+const LLAMA_MODEL_FILE = "electron/llama/models/Qwen3-0.6B-Q8_0.gguf";
+
+// The model is NOT shipped inside the installer (it is ~640 MB). The user
+// downloads it from the Note Taker page; it is stored in the app-data folder
+// so it survives app updates:  %APPDATA%/<app>/models/Qwen3-0.6B-Q8_0.gguf
+const LLAMA_MODEL_URL =
+  "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf";
+const LLAMA_MODELS_DIR = path.join(app.getPath("userData"), "models");
+const LLAMA_DOWNLOAD_PATH = path.join(LLAMA_MODELS_DIR, LLAMA_MODEL_FILE);
+
+// Returns the model path if it exists. The old bundled location (dev:
+// electron/llama/models) still works as a fallback.
+function findLlamaModel() {
+  const candidates = [
+    LLAMA_DOWNLOAD_PATH,
+    path.join(LLAMA_DIR, "models", LLAMA_MODEL_FILE),
+  ];
+
+  return candidates.find((p) => fs.existsSync(p)) || null;
+}
 
 const LLAMA_BIN_CANDIDATES = [
   path.join(LLAMA_DIR, `llama-server${exeName}`),
@@ -104,7 +126,18 @@ const LLAMA_BIN_CANDIDATES = [
 ];
 
 let llamaProc = null;
-let llamaState = "stopped"; // "stopped" | "starting" | "ready" | "error"
+// "stopped" | "missing" (model not downloaded) | "starting" | "ready" | "error"
+let llamaState = "stopped";
+
+// Model download state, polled by the renderer through "get-local-ai-status".
+let llamaDownload = {
+  state: "idle", // "idle" | "downloading" | "error"
+  received: 0,
+  total: 0,
+  error: null,
+};
+// The running download: { cancelled, req, file, total }. Null when idle.
+let llamaDownloadJob = null;
 
 function resolveLlamaBinPath() {
   return LLAMA_BIN_CANDIDATES.find((p) => fs.existsSync(p)) || null;
@@ -114,14 +147,19 @@ function startLlamaServer() {
   if (llamaProc) return; // already running
 
   const bin = resolveLlamaBinPath();
-  const model = path.join(LLAMA_DIR, "models", LLAMA_MODEL_FILE);
+  const model = findLlamaModel();
 
-  if (!bin || !fs.existsSync(model)) {
+  // No model yet: not an error, the user can download it from the Note Taker.
+  if (!model) {
+    llamaState = "missing";
+    console.log("[Voca] Local AI model not downloaded yet.");
+    return;
+  }
+
+  if (!bin) {
     llamaState = "error";
     console.error(
-      "[Voca] Local AI files not found. Expected:\n" +
-        "  - " + LLAMA_BIN_CANDIDATES[0] + "\n" +
-        "  - " + model
+      "[Voca] llama-server not found. Expected:\n  - " + LLAMA_BIN_CANDIDATES[0]
     );
     return;
   }
@@ -186,6 +224,328 @@ function startLlamaServer() {
       console.error(`[Voca] Local AI exited unexpectedly (code ${code})`);
     }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Model download (Hugging Face -> userData/models)
+// ---------------------------------------------------------------------------
+
+// Model download: resumable, tries each source in turn, retries with
+// backoff, and keeps the partial file so a dropped connection picks up where
+// it stopped instead of starting over. The file is installed only after its
+// size and GGUF header check out.
+
+// Tried in order. The mirror serves the same file as Hugging Face.
+const LLAMA_MODEL_SOURCES = [
+  { name: "Hugging Face", url: LLAMA_MODEL_URL },
+  {
+    name: "mirror",
+    url: "https://hf-mirror.com/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf",
+  },
+  {
+    // Same official Qwen Q8_0 file, hosted on ModelScope (China-friendly).
+    name: "ModelScope",
+    url: "https://www.modelscope.cn/models/Qwen/Qwen3-0.6B-GGUF/resolve/master/Qwen3-0.6B-Q8_0.gguf",
+  },
+];
+
+const LLAMA_DL_ATTEMPTS_PER_SOURCE = 3;
+const LLAMA_DL_CONNECT_TIMEOUT_MS = 20000; // waiting for the server to answer
+const LLAMA_DL_STALL_TIMEOUT_MS = 30000; // no bytes for this long = stalled
+const LLAMA_DL_BACKOFF_MS = 1500; // doubled after each failed attempt
+
+function fileSizeSync(file) {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function badBytesError(message) {
+  const err = new Error(message);
+  err.badBytes = true; // tells the retry loop to discard the file
+  return err;
+}
+
+function reportLlamaProgress(job, patch) {
+  // Ignore late updates from a download that was cancelled or replaced.
+  if (llamaDownloadJob === job) Object.assign(llamaDownload, patch);
+}
+
+function failLlamaDownload(message) {
+  llamaDownload = { state: "error", received: 0, total: 0, error: message };
+  llamaDownloadJob = null;
+  // The .part file is kept on purpose: "Try again" resumes from it.
+  console.error("[Voca] Model download failed:", message);
+}
+
+function cancelLlamaDownload() {
+  if (llamaDownload.state !== "downloading") return;
+
+  const job = llamaDownloadJob;
+
+  llamaDownload = { state: "idle", received: 0, total: 0, error: null };
+  llamaDownloadJob = null;
+
+  if (job) {
+    job.cancelled = true;
+    try {
+      job.req?.destroy();
+    } catch {}
+    try {
+      job.file?.destroy();
+    } catch {}
+  }
+
+  try {
+    fs.rmSync(LLAMA_DOWNLOAD_PATH + ".part", { force: true });
+  } catch {}
+}
+
+// Opens the response, following redirects (Hugging Face sends the file
+// through a CDN). Asks for bytes from `start` onward when start > 0.
+function openLlamaResponse(job, url, start, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    const headers = { "User-Agent": "Voca" };
+    if (start > 0) headers.Range = `bytes=${start}-`;
+
+    console.log(`[Voca] Model download: requesting ${url} (from byte ${start})`);
+
+    const req = https.get(url, { headers }, (res) => {
+      console.log(`[Voca] Model download: HTTP ${res.statusCode} from ${new URL(url).host}`);
+
+      if (
+        [301, 302, 303, 307, 308].includes(res.statusCode) &&
+        res.headers.location
+      ) {
+        res.resume();
+
+        if (redirects >= 5) {
+          reject(new Error("Too many redirects."));
+          return;
+        }
+
+        openLlamaResponse(
+          job,
+          new URL(res.headers.location, url).toString(),
+          start,
+          redirects + 1
+        ).then(resolve, reject);
+        return;
+      }
+
+      resolve({ req, res });
+    });
+
+    job.req = req;
+
+    // Connect timeout here; the stall timeout takes over once data flows.
+    req.setTimeout(LLAMA_DL_CONNECT_TIMEOUT_MS);
+    req.on("timeout", () =>
+      req.destroy(new Error("The connection timed out."))
+    );
+    req.on("error", reject);
+  });
+}
+
+// "Content-Range: bytes 500-999/1000" -> 1000. Falls back to Content-Length.
+function totalFromHeaders(res, from) {
+  const range = res.headers["content-range"];
+  const match = range && /\/(\d+)\s*$/.exec(range);
+  if (match) return Number(match[1]);
+
+  const length = Number(res.headers["content-length"]) || 0;
+  return length ? from + length : 0;
+}
+
+function closeStream(stream) {
+  return new Promise((resolve) => {
+    if (stream.destroyed || stream.writableFinished) return resolve();
+    stream.once("error", () => resolve());
+    stream.end(() => resolve());
+  });
+}
+
+// One request into the .part file, resuming from wherever it stopped.
+async function fetchModelPart(job, url, partPath) {
+  const start = fileSizeSync(partPath);
+  const { req, res } = await openLlamaResponse(job, url, start);
+
+  // 416: the server has nothing past what we hold, so the partial may already
+  // be the whole file. The size and header check decides.
+  if (res.statusCode === 416 && start > 0) {
+    res.resume();
+    return;
+  }
+
+  if (res.statusCode !== 200 && res.statusCode !== 206) {
+    res.resume();
+    throw new Error(`The server refused the download (HTTP ${res.statusCode}).`);
+  }
+
+  // 206 = the server honoured the Range header. A plain 200 means it ignored
+  // it, so we start the file over.
+  const resuming = res.statusCode === 206 && start > 0;
+  const from = resuming ? start : 0;
+
+  job.total = totalFromHeaders(res, from);
+  reportLlamaProgress(job, { total: job.total, received: from });
+
+  const out = fs.createWriteStream(partPath, { flags: resuming ? "a" : "w" });
+  job.file = out;
+
+  let received = from;
+  let lastLogged = from;
+  let writeError = null;
+  out.on("error", (err) => {
+    writeError = err;
+  });
+
+  try {
+    for await (const chunk of res) {
+      if (writeError) throw writeError;
+      req.setTimeout(LLAMA_DL_STALL_TIMEOUT_MS);
+
+      if (!out.write(chunk)) await once(out, "drain");
+
+      if (received === from) {
+        console.log("[Voca] Model download: first bytes arrived");
+      }
+
+      received += chunk.length;
+      reportLlamaProgress(job, { received });
+
+      if (received - lastLogged >= 10 * 1024 * 1024) {
+        lastLogged = received;
+        console.log(
+          `[Voca] Model download: ${(received / 1048576).toFixed(0)} MB of ${(job.total / 1048576).toFixed(0)} MB`
+        );
+      }
+    }
+  } finally {
+    job.file = null;
+    await closeStream(out);
+  }
+
+  if (writeError) throw writeError;
+  if (job.cancelled) return;
+
+  // A cut connection can end the stream cleanly but short. Retrying resumes.
+  if (job.total && received < job.total) {
+    throw new Error("The download was cut short.");
+  }
+}
+
+// Throws a badBytes error if the .part file can't be the model.
+function checkLlamaPart(partPath, expectedTotal) {
+  const size = fileSizeSync(partPath);
+
+  if (size === 0 || (expectedTotal && size !== expectedTotal)) {
+    throw badBytesError("The downloaded file has the wrong size.");
+  }
+
+  // Every GGUF file starts with the ASCII magic "GGUF".
+  const head = Buffer.alloc(4);
+  const fd = fs.openSync(partPath, "r");
+
+  try {
+    fs.readSync(fd, head, 0, 4, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  if (head.toString("ascii") !== "GGUF") {
+    throw badBytesError("The downloaded file is not a valid model.");
+  }
+}
+
+async function runLlamaDownload(job) {
+  const partPath = LLAMA_DOWNLOAD_PATH + ".part";
+
+  for (const source of LLAMA_MODEL_SOURCES) {
+    for (let attempt = 1; attempt <= LLAMA_DL_ATTEMPTS_PER_SOURCE; attempt++) {
+      if (job.cancelled) return;
+
+      try {
+        await fetchModelPart(job, source.url, partPath);
+        if (job.cancelled) return;
+
+        checkLlamaPart(partPath, job.total);
+        fs.renameSync(partPath, LLAMA_DOWNLOAD_PATH);
+        return;
+      } catch (err) {
+        if (job.cancelled) return;
+
+        if (err.badBytes) {
+          // Wrong or corrupt bytes: throw them away and try the next source.
+          console.warn(`[Voca] ${source.name} gave a bad model file: ${err.message}`);
+          fs.rmSync(partPath, { force: true });
+          break;
+        }
+
+        // Network trouble: keep the partial, back off, and resume.
+        console.warn(
+          `[Voca] Model download from ${source.name} failed (attempt ${attempt}): ${err.message}`
+        );
+
+        if (attempt < LLAMA_DL_ATTEMPTS_PER_SOURCE) {
+          await sleepMs(LLAMA_DL_BACKOFF_MS * 2 ** (attempt - 1));
+        }
+      }
+    }
+  }
+
+  throw new Error(
+    "Download failed from all sources. Check your connection, then press Try again."
+  );
+}
+
+function downloadLlamaModel() {
+  if (llamaDownload.state === "downloading") return;
+  if (findLlamaModel()) return; // already installed
+
+  try {
+    fs.mkdirSync(path.dirname(LLAMA_DOWNLOAD_PATH), { recursive: true });
+  } catch (err) {
+    failLlamaDownload(
+      "Could not create the models folder: " + (err.message || err.code)
+    );
+    return;
+  }
+
+  const job = { cancelled: false, req: null, file: null, total: 0 };
+
+  llamaDownloadJob = job;
+  llamaDownload = {
+    state: "downloading",
+    received: fileSizeSync(LLAMA_DOWNLOAD_PATH + ".part"), // resumed bytes
+    total: 0,
+    error: null,
+  };
+
+  runLlamaDownload(job).then(
+    () => {
+      if (job.cancelled || llamaDownloadJob !== job) return;
+
+      llamaDownload = { state: "idle", received: 0, total: 0, error: null };
+      llamaDownloadJob = null;
+      console.log("[Voca] Local AI model downloaded.");
+
+      llamaState = "stopped";
+
+      if (config.localAiEnabled !== false) startLlamaServer();
+    },
+    (err) => {
+      if (job.cancelled || llamaDownloadJob !== job) return;
+
+      failLlamaDownload(err.message);
+    }
+  );
 }
 
 function stopLlamaServer() {
@@ -894,6 +1254,25 @@ function getKeyLabel(keycode) {
   return `Key ${keycode}`;
 }
 
+// Readable name for a saved trigger key id, for the settings page.
+// "alt" -> "Alt", "keycode:56" -> "Alt", "keycode:56+keycode:42" -> "Alt + Shift".
+function getTriggerKeyLabel(keyId) {
+  if (typeof keyId !== "string" || !keyId) return "";
+
+  return keyId
+    .split("+")
+    .map((part) => {
+      if (part.startsWith("keycode:")) {
+        const code = Number(part.replace("keycode:", ""));
+        return Number.isNaN(code) ? part : getKeyLabel(code);
+      }
+
+      const opt = KEY_OPTIONS.find((key) => key.id === part);
+      return opt ? opt.label : part;
+    })
+    .join(" + ");
+}
+
 // ---------------------------------------------------------------------------
 // Windows
 // ---------------------------------------------------------------------------
@@ -1258,7 +1637,10 @@ function setupIpc() {
     }))
   );
 
-  ipcMain.handle("get-config", () => config);
+  ipcMain.handle("get-config", () => ({
+    ...config,
+    triggerKeyLabel: getTriggerKeyLabel(config.triggerKey),
+  }));
 
   // ---------------------------------------------------------
   // Local AI (llama.cpp + Qwen3) status and on/off switch
@@ -1268,9 +1650,38 @@ function setupIpc() {
     enabled: config.localAiEnabled !== false,
     state: llamaState,
     port: LLAMA_PORT,
+    modelInstalled: !!findLlamaModel(),
+    download: { ...llamaDownload },
   });
 
   ipcMain.handle("get-local-ai-status", () => localAiStatus());
+
+  // Download the model (not bundled in the installer to keep it small).
+  ipcMain.handle("download-local-ai", () => {
+    downloadLlamaModel();
+    return localAiStatus();
+  });
+
+  ipcMain.handle("cancel-local-ai-download", () => {
+    cancelLlamaDownload();
+    return localAiStatus();
+  });
+
+  // Frees the disk space again (only the downloaded copy, never the dev one).
+  ipcMain.handle("delete-local-ai-model", () => {
+    cancelLlamaDownload();
+    stopLlamaServer();
+
+    try {
+      fs.rmSync(LLAMA_DOWNLOAD_PATH, { force: true });
+    } catch (err) {
+      console.error("[Voca] Could not delete the model:", err);
+    }
+
+    llamaState = findLlamaModel() ? "stopped" : "missing";
+
+    return localAiStatus();
+  });
 
   ipcMain.handle("set-local-ai", (_event, on) => {
     config.localAiEnabled = !!on;
@@ -1437,6 +1848,31 @@ function setupIpc() {
   });
 
   // ---------------------------------------------------------
+  // Meeting page audio: transcribe and reply to the sender only.
+  // Nothing is pasted into other apps or saved to history.
+  // ---------------------------------------------------------
+
+  ipcMain.on("meeting-audio", (event, id, wavData) => {
+    const sender = event.sender;
+    const reply = (text) => {
+      if (!sender.isDestroyed()) sender.send("meeting-transcript", id, text);
+    };
+
+    const buffer = Buffer.isBuffer(wavData) ? wavData : Buffer.from(wavData);
+
+    if (buffer.length <= 44) {
+      reply(null);
+      return;
+    }
+
+    const tmpPath = path.join(os.tmpdir(), `voca-meeting-${Date.now()}-${id}.wav`);
+
+    fs.writeFileSync(tmpPath, buffer);
+
+    runWhisper(tmpPath, getActiveLanguage(), reply);
+  });
+
+  // ---------------------------------------------------------
   // The renderer asks for mouse capture only while the Wikipedia card shows.
   // ---------------------------------------------------------
 
@@ -1452,6 +1888,22 @@ function setupIpc() {
   ipcMain.on("voca:open-external", (_event, url) => {
     if (typeof url === "string" && url.startsWith("https://")) {
       shell.openExternal(url);
+    }
+  });
+
+  // ---------------------------------------------------------
+  // Copy text from the Note Taker window. Uses Electron's clipboard in the
+  // main process, so it works without browser clipboard permission.
+  // ---------------------------------------------------------
+
+  ipcMain.handle("copy-text", (_event, text) => {
+    if (typeof text !== "string") return false;
+    try {
+      clipboard.writeText(text);
+      return true;
+    } catch (err) {
+      console.error("[Voca] Could not copy text:", err);
+      return false;
     }
   });
 }
@@ -2026,6 +2478,22 @@ const EMOJI_REGEX = (() => {
   );
 })();
 
+// Whisper writes non-speech annotations instead of words: sound notes in
+// brackets, parentheses or asterisks ([music], (upbeat music), *clicking*,
+// (door creaks), [BLANK_AUDIO]), special tokens (<|nocaptions|>) and music
+// symbols (♪). None of that was said by the user, so all of it is removed
+// before anything is shown, saved, or typed.
+function stripNonSpeech(text) {
+  return text
+    .replace(/<\|[^|>]*\|>/g, " ")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\([^()]*\)/g, " ")
+    .replace(/\*[^*]*\*/g, " ")
+    .replace(/[♪♫♬]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function applyEmojiCommands(text) {
   return text.replace(EMOJI_REGEX, (match, name) => {
     const key = name.toLowerCase().replace(/[\s-]+/g, " ");
@@ -2075,7 +2543,7 @@ function restoreClipboard(text, image) {
   try {
     if (typeof text === "string" && text) {
       clipboard.writeText(text);
-    } else if (image) {
+    } else if (image && typeof clipboard.writeImage === "function") {
       clipboard.writeImage(image);
     } else {
       clipboard.clear();
@@ -2109,13 +2577,20 @@ function typeIntoActiveApp(text) {
   try {
     const t = clipboard.readText();
     previousClipboard = typeof t === "string" ? t : "";
+  } catch (err) {
+    console.error("[Voca] Could not read clipboard text:", err);
+  }
 
-    if (!previousClipboard) {
+  // Keeping an image is optional. Some Electron builds have no
+  // clipboard.readImage in the main process, so check for it and never let
+  // it block the paste.
+  if (!previousClipboard && typeof clipboard.readImage === "function") {
+    try {
       const img = clipboard.readImage();
       if (img && !img.isEmpty()) previousImage = img;
+    } catch (err) {
+      console.warn("[Voca] Could not read clipboard image:", err.message);
     }
-  } catch (err) {
-    console.error("[Voca] Could not read clipboard:", err);
   }
 
   clipboard.writeText(toPaste);
@@ -2204,8 +2679,18 @@ function transcribeAudio(wavPath) {
   runWhisper(wavPath, getActiveLanguage());
 }
 
-function runWhisper(wavPath, lang) {
+// onResult (optional): when given, the text goes only to that callback —
+// nothing is sent to the notch, pasted or saved to history. Used by the
+// Meeting page. It is called exactly once, with null if Whisper failed.
+function runWhisper(wavPath, lang, onResult) {
   const startedAt = Date.now();
+  let reported = false;
+
+  const report = (text) => {
+    if (reported) return;
+    reported = true;
+    if (onResult) onResult(text);
+  };
 
   console.log(`[Voca] Transcribing with Whisper (language: ${lang})...`);
 
@@ -2227,6 +2712,7 @@ function runWhisper(wavPath, lang) {
     console.error("[Voca] Failed to spawn whisper binary:", err);
     console.error("[Voca] Check WHISPER_BIN_PATH in main.js:", WHISPER_BIN_PATH);
     fs.unlink(wavPath, () => {});
+    report(null);
     return;
   }
 
@@ -2262,11 +2748,18 @@ function runWhisper(wavPath, lang) {
     if (code !== 0) {
       console.error(`[Voca] Whisper exited with code ${code} after ${elapsed}s`);
       console.error(errOutput);
+      report(null);
       return;
     }
 
-    const rawText = output.trim();
+    const rawText = stripNonSpeech(output.trim());
     console.log(rawText)
+
+    if (onResult) {
+      console.log(`[Voca] Meeting transcript (${elapsed}s):`, rawText);
+      report(rawText);
+      return;
+    }
 
     // Turn spoken "emoji heart" into ❤️ before showing / pasting it.
     let text = applyEmojiCommands(rawText);
@@ -2298,6 +2791,7 @@ function runWhisper(wavPath, lang) {
   proc.on("error", (err) => {
     clearInterval(heartbeat);
     console.error("[Voca] Whisper process error:", err);
+    report(null);
     console.error("[Voca] Check WHISPER_BIN_PATH in main.js:", WHISPER_BIN_PATH);
   });
 }
@@ -2502,6 +2996,7 @@ app.whenReady().then(async () => {
 });
 app.on("will-quit", () => {
   uIOhook.stop();
+  cancelLlamaDownload();
   stopLlamaServer();
 
   if (vocaServer) {

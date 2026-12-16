@@ -1,9 +1,8 @@
 {
   "name": "voca",
-  "version": "0.2.2",
+  "version": "0.3.1",
   "private": true,
   "main": "electron/main.js",
-
   "scripts": {
     "dev": "concurrently \"bun run next:dev\" \"bun run electron:dev\"",
     "next:dev": "next dev",
@@ -22,6 +21,7 @@
     "nodejs-whisper": "^0.3.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "sherpa-onnx-node": "^2.0.4",
     "uiohook-napi": "1.5.4"
   },
   "devDependencies": {
@@ -44,9 +44,12 @@
     "productName": "Voca",
     "directories": {
       "output": "dist"
-    },    "asarUnpack": [
-    "node_modules/ffmpeg-static/**"
-  ],
+    },
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "node_modules/sherpa-onnx-node/**",
+      "node_modules/sherpa-onnx-*/**"
+    ],
     "files": [
       "out/**/*",
       "electron/**/*",

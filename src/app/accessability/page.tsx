@@ -1,8 +1,8 @@
 "use client";
-import { ArrowBigLeft, ArrowLeft, Check, ChevronDown, Search } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import "@/app/home/page.css"
+import "@/app/home/page.css";
 // ========================================
 // TYPES
 // ========================================
@@ -19,7 +19,6 @@ type AccountsState = {
   activeAccountId: string | null;
 };
 
-
 type HistoryItem = {
   id: string;
   text: string;
@@ -30,6 +29,14 @@ type LanguageOption = {
   id: string;
   label: string;
 };
+
+// id is the saved key id from main.js (e.g. "keycode:56" or
+// "keycode:56+keycode:42"), label is the readable name (e.g. "Alt + Shift").
+type CapturedKey = {
+  id: string;
+  label: string;
+};
+
 const FONT_STORAGE_KEY = "voca-font";
 const FONT_CSS_VARS: Record<string, string> = {
   pixel: "var(--font-geist-pixel-square)",
@@ -40,6 +47,8 @@ const FONTS: { id: string; label: string; desc: string }[] = [
   { id: "pixel", label: "Pixel", desc: "Geist Pixel Square" },
   { id: "serif", label: "Serif", desc: "Geist Serif Square" },
 ];
+
+type DesignId = "notch" | "island";
 
 const DESIGNS: { id: DesignId; label: string; desc: string }[] = [
   { id: "notch", label: "Notch", desc: "Attached to the top edge" },
@@ -53,10 +62,9 @@ const DESIGNS: { id: DesignId; label: string; desc: string }[] = [
 const isDesignId = (value: unknown): value is DesignId =>
   DESIGNS.some((d) => d.id === value);
 
-type DesignId = "notch" | "island";
-
 const DESIGN_STORAGE_KEY = "voca-theme";
 const DEFAULT_DESIGN: DesignId = "notch";
+
 // ========================================
 // CUSTOM LANGUAGE SELECT
 // ========================================
@@ -155,8 +163,8 @@ function LanguageSelect({
 // PRELOAD API
 // ========================================
 
-
 const voca = () => (window as any).voca;
+
 const Accessibility = () => {
   // ---- accounts ----
 
@@ -171,6 +179,14 @@ const Accessibility = () => {
   const [saveToFile, setSaveToFile] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+
+  // ---- hot key ----
+
+  const [currentKey, setCurrentKey] = useState("ALT");
+  const [capturing, setCapturing] = useState(false);
+  const [capturedKey, setCapturedKey] = useState<CapturedKey | null>(null);
+  const [savingKey, setSavingKey] = useState(false);
+  const [keySaved, setKeySaved] = useState(false);
 
   // ---- languages ----
 
@@ -225,6 +241,14 @@ const Accessibility = () => {
       .then((config: any) => {
         setSaveToFile(!!config.saveHistoryToFile);
 
+        // Show the readable key name (e.g. "Alt"), not the saved id
+        // (e.g. "keycode:56"). Falls back to the id if main.js is older.
+        const keyName = config.triggerKeyLabel ?? config.triggerKey;
+
+        if (keyName) {
+          setCurrentKey(String(keyName).toUpperCase());
+        }
+
         setPrimaryLanguage(config.primaryLanguage ?? "auto");
         setSecondaryLanguage(config.secondaryLanguage ?? "none");
       })
@@ -260,6 +284,23 @@ const Accessibility = () => {
 
     return () => window.removeEventListener("keydown", onKey);
   }, [confirmClearOpen]);
+
+  // Key capture: only listen while the user is picking a new key.
+  // Cleanup always stops the capture, including when leaving the page.
+  useEffect(() => {
+    if (!capturing) return;
+
+    const api = voca();
+
+    api?.startKeyCapture?.((key: CapturedKey) => {
+      setCapturedKey(key);
+      setCapturing(false); // stop after the first key
+    });
+
+    return () => {
+      api?.stopKeyCapture?.();
+    };
+  }, [capturing]);
 
   // Design: read the saved choice, and stay in sync if another window
   // (e.g. the setup window) changes it.
@@ -311,6 +352,40 @@ const Accessibility = () => {
       FONT_CSS_VARS[font] ?? FONT_CSS_VARS.pixel,
     );
   }, [font]);
+
+  // ========================================
+  // HOT KEY FUNCTIONS
+  // ========================================
+
+  const startChangingKey = () => {
+    setCapturedKey(null);
+    setKeySaved(false);
+    setCapturing(true);
+  };
+
+  const cancelChangingKey = () => {
+    setCapturing(false);
+    setCapturedKey(null);
+  };
+
+  const saveKey = async () => {
+    if (!capturedKey || savingKey) return;
+
+    try {
+      setSavingKey(true);
+
+      await voca().setTriggerKey(capturedKey.id.toString());
+
+      setCurrentKey(capturedKey.label.toUpperCase());
+      setCapturedKey(null);
+      setKeySaved(true);
+    } catch (error) {
+      console.error("Failed to save trigger key:", error);
+      setKeySaved(false);
+    } finally {
+      setSavingKey(false);
+    }
+  };
 
   // ========================================
   // DESIGN FUNCTIONS
@@ -419,93 +494,170 @@ const Accessibility = () => {
       hour: "2-digit",
       minute: "2-digit",
     });
+
   return (
     <main className="dashboard">
-      {" "}
-        <div className="topbar">
-          {" "}
-          <h1 className="title ">Accessibility</h1>
-          <button
-            type="button"
-            className="accessibility-btn arrowleft"
-            aria-label="Back to home"
-            title="Back to home"
-            onClick={() => router.push("/home")}
-          >
-            <ArrowLeft color="#2d2d2d" aria-hidden />
-          </button>
+      <div className="topbar">
+        <h1 className="title ">Accessibility</h1>
+        <button
+          type="button"
+          className="accessibility-btn arrowleft"
+          aria-label="Back to home"
+          title="Back to home"
+          onClick={() => router.push("/home")}
+        >
+          <ArrowLeft color="#2d2d2d" aria-hidden />
+        </button>
+      </div>
+
+      {/* =========================================
+          HOT KEY
+      ========================================= */}
+
+      <section className="dashboard-card">
+        <div className="dashboard-header">
+          <h2>Hot key</h2>
         </div>
-                      {/* =========================================
+
+        <p className="language-description">
+          Hold <kbd className="keyboard-key">{currentKey}</kbd> to dictate.
+          Choose a different key if it clashes with another app.
+        </p>
+
+        <div className="language-field">
+          <label className="language-label">
+            {capturing
+              ? "Press the key you want to use…"
+              : capturedKey
+                ? "New key"
+                : "Current key"}
+          </label>
+
+          <div className="hotkey-display" role="status">
+            {capturing ? (
+              <span className="hotkey-waiting">Listening…</span>
+            ) : (
+              <kbd className="keyboard-key">
+                {(capturedKey?.label ?? currentKey).toUpperCase()}
+              </kbd>
+            )}
+          </div>
+        </div>
+
+        <div className="language-footer">
+          <span className="language-status" role="status">
+            {keySaved ? "Hot key saved" : ""}
+          </span>
+
+          {capturing ? (
+            <button
+              type="button"
+              className="dashboard-btn"
+              onClick={cancelChangingKey}
+            >
+              Cancel
+            </button>
+          ) : capturedKey ? (
+            <>
+              <button
+                type="button"
+                className="dashboard-btn"
+                onClick={startChangingKey}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                className="dashboard-btn primary"
+                disabled={savingKey}
+                onClick={saveKey}
+              >
+                {savingKey ? "Saving..." : "Save key"}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="dashboard-btn primary"
+              onClick={startChangingKey}
+            >
+              Change key
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* =========================================
           LANGUAGE SETTINGS
       ========================================= */}
 
-        <section className="dashboard-card">
-          <div className="dashboard-header">
-            <h2>Languages</h2>
-          </div>
+      <section className="dashboard-card">
+        <div className="dashboard-header">
+          <h2>Languages</h2>
+        </div>
 
-          <p className="language-description">
-            Choose the languages you use with Voca. Press{" "}
-            <kbd className="keyboard-key">Ctrl</kbd>
-            {" + "}
-            <kbd className="keyboard-key">Shift</kbd>
-            {" + "}
-            <kbd className="keyboard-key">L</kbd> to switch between your primary
-            and secondary languages.
-          </p>
+        <p className="language-description">
+          Choose the languages you use with Voca. Press{" "}
+          <kbd className="keyboard-key">Ctrl</kbd>
+          {" + "}
+          <kbd className="keyboard-key">Shift</kbd>
+          {" + "}
+          <kbd className="keyboard-key">L</kbd> to switch between your primary
+          and secondary languages.
+        </p>
 
-          <div className="language-field">
-            <label className="language-label">Primary language</label>
+        <div className="language-field">
+          <label className="language-label">Primary language</label>
 
-            <LanguageSelect
-              label="Primary language"
-              value={primaryLanguage}
-              options={languageOptions}
-              onChange={choosePrimary}
-            />
-          </div>
+          <LanguageSelect
+            label="Primary language"
+            value={primaryLanguage}
+            options={languageOptions}
+            onChange={choosePrimary}
+          />
+        </div>
 
-          <div className="language-field">
-            <label className="language-label">
-              Secondary language
-              <span className="optional-label">Optional</span>
-            </label>
+        <div className="language-field">
+          <label className="language-label">
+            Secondary language
+            <span className="optional-label">Optional</span>
+          </label>
 
-            <LanguageSelect
-              label="Secondary language"
-              value={secondaryLanguage}
-              options={secondaryOptions}
-              onChange={chooseSecondary}
-              disabled={primaryIsAuto}
-            />
+          <LanguageSelect
+            label="Secondary language"
+            value={secondaryLanguage}
+            options={secondaryOptions}
+            onChange={chooseSecondary}
+            disabled={primaryIsAuto}
+          />
 
-            {primaryIsAuto && (
-              <p className="language-hint"> 
-                Choose a specific primary language to enable a secondary
-                language.
-              </p>
-            )}
-          </div>
+          {primaryIsAuto && (
+            <p className="language-hint">
+              Choose a specific primary language to enable a secondary
+              language.
+            </p>
+          )}
+        </div>
 
-          <div className="language-footer">
-            <span className="language-status" role="status">
-              {languageSaved ? "Preferences saved" : ""}
-            </span>
+        <div className="language-footer">
+          <span className="language-status" role="status">
+            {languageSaved ? "Preferences saved" : ""}
+          </span>
 
-            <button
-              className="dashboard-btn primary"
-              disabled={savingLanguages}
-              onClick={saveLanguages}
-            >
-              {savingLanguages ? "Saving..." : "Save languages"}
-            </button>
-          </div>
-        </section>
+          <button
+            className="dashboard-btn primary"
+            disabled={savingLanguages}
+            onClick={saveLanguages}
+          >
+            {savingLanguages ? "Saving..." : "Save languages"}
+          </button>
+        </div>
+      </section>
+
       {/* =========================================
           DESIGN
       ========================================= */}
       <section className="dashboard-card">
-
         <div className="dashboard-header">
           <h2>Design</h2>
         </div>
@@ -551,6 +703,7 @@ const Accessibility = () => {
           ))}
         </div>
       </section>
+
       {/* =========================================
           FONT
       ========================================= */}
@@ -602,4 +755,5 @@ const Accessibility = () => {
     </main>
   );
 };
+
 export default Accessibility;
