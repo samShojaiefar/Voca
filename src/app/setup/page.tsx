@@ -8,6 +8,7 @@ import {
   FontStep,
   LanguageStep,
   LoadingCard,
+  LocalAiStep,
   PermissionsStep,
   StepDots,
   TestStep,
@@ -81,6 +82,14 @@ export default function SetupPage() {
           <FontStep
             font={s.font}
             onBack={() => s.setStep("design")}
+            onNext={() => s.setStep("note-ai")}
+          />
+        )}
+
+        {s.step === "note-ai" && (
+          <LocalAiStep
+            localAi={s.localAi}
+            onBack={() => s.setStep("font")}
             onNext={() => s.setStep("test")}
           />
         )}
@@ -93,16 +102,12 @@ export default function SetupPage() {
             }
             test={s.test}
             saving={s.saving}
-            onBack={() => s.setStep("font")}
+            onBack={() => s.setStep("note-ai")}
             onFinish={s.actions.finishSetup}
           />
         )}
-
         {s.step === "done" && (
-          <DoneStep
-            currentKey={s.currentKey}
-            onClose={s.actions.closeSetup}
-          />
+          <DoneStep currentKey={s.currentKey} onClose={s.actions.closeSetup} />
         )}
       </div>
     </main>

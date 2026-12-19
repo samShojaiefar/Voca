@@ -43,12 +43,14 @@ select {
 
 .setup-card {
   width: 320px;
+  height: 500px;
   padding: 32px 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   /* background-color: red; */
+  
 }
 
 .setup-capsule {
@@ -56,13 +58,7 @@ select {
   height: 28px;
   border-radius: 50%;
   margin-bottom: 20px;
-  background: linear-gradient(
-    to right,
-    #d2deff 25%,
-    #c7d6ff 50%,
-    #9eafff 75%,
-    #9eafff 100%
-  );
+background:#d2deff;
   transition: box-shadow 0.15s;
 }
 
@@ -109,6 +105,7 @@ select {
   align-items: center;
   gap: 6px;
   margin-bottom: 20px;
+  
 }
 
 .step-dot {
@@ -116,7 +113,7 @@ select {
   height: 7px;
   border-radius: 50%;
   /* pending = hollow ring (3:1 against white), done = filled */
-  background: transparent;
+  background:#d2deff;
   box-shadow: inset 0 0 0 1.5px #8a909c;
   transition:
     width 0.2s ease,
@@ -127,12 +124,12 @@ select {
 .step-dot-active {
   width: 18px;
   border-radius: 4px;
-  background: #3b6fd4;
+  background: #d2deff;
   box-shadow: none;
 }
 
 .step-dot-done {
-  background: #6f93e0;
+  background: #a8c0f3;
   box-shadow: none;
 }
 
@@ -339,7 +336,7 @@ select {
     rgba(174, 198, 255, 0.48)
   );
   border: none;
-  border-radius: 16px;
+  border-radius: 8px;
   cursor: pointer;
 }
 .finish-btn span {
@@ -445,7 +442,7 @@ select {
 }
 
 .keyboard-key {
-  /* user-select: none;
+  user-select: none;
   transition: 0.2s;
   --glass-fn-border-width: 1px;
   --glass-fn-angle-1: -75deg;
@@ -472,8 +469,9 @@ select {
     inset 0 2px 2px #0000000d,
     inset 0 -2px 2px #ffffff80,
     0 4px 2px -2px #0003,
-    inset 0 0 1.6px 4px #d2ebff40;*/
-  display: flex;
+    inset 0 0 1.6px 4px #d2ebff40;
+  font-family:sans-serif !important;
+  /* display: flex;
   color: #000;
   min-width: 70px;
   max-width: 100px;
@@ -484,7 +482,7 @@ select {
   justify-content: center;
   align-items: center;
   cursor: pointer;
-  background-color: #fff;
+  background-color: #fff; */
 }
 .keyboard-key span {
   user-select: none;
@@ -632,74 +630,6 @@ select {
 
 .test-input::placeholder {
   color: #9aa0ac;
-}
-
-/* =========================================
-       LANGUAGE STEP
-       ========================================= */
-
-.lang-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
-  margin-bottom: 16px;
-  width: 730px;
-  /* no fixed height, so all rows show */
-}
-
-.lang-chip {
-  all: unset;
-  box-sizing: border-box;
-  cursor: pointer;
-  padding: 8px 14px;
-  border-radius: 999px;
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
-  background: linear-gradient(-75deg, #e6f5ff14, #f0faff33, #e6f5ff14);
-  border: 1px solid #e5e7eb;
-  color: #000;
-  font-size: 13px;
-  transition: all 0.2s ease;
-  box-shadow:
-    inset 0 2px 2px #0000000d,
-    inset 0 -2px 2px #ffffff80,
-    0 4px 2px -2px #0003,
-    inset 0 0 1.6px 4px #d2ebff40;
-}
-
-.lang-chip:focus-visible {
-  border-color: #9eafff;
-  box-shadow: 0 0 0 2px rgba(158, 175, 255, 0.35);
-}
-
-.lang-chip-selected {
-  border: 1px solid rgba(151, 180, 255, 0.65);
-  background: linear-gradient(
-    135deg,
-    rgba(197, 216, 255, 0.78),
-    rgba(174, 198, 255, 0.48)
-  );
-
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-
-  color: #000000 !important;
-  cursor: pointer;
-
-  box-shadow:
-    0 4px 12px rgba(119, 151, 230, 0.18),
-    inset 0 1px 1px rgba(255, 255, 255, 0.85);
-
-  transition: all 0.2s ease;
-}
-.lang-chip:active {
-  transition: transform 80ms ease-out;
-  transform: scale(0.95);
-}
-.lang-section-title {
-  color: #000;
-  font-weight: 500;
 }
 
 /* =========================================
@@ -1058,6 +988,10 @@ select {
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    outline:none !important;
+    border:none !important;
+    user-select:none !important;
+    border-radius: 12px;
 }
 .lang-select-search input {
   flex: 1;
@@ -1265,4 +1199,101 @@ select {
   margin: 6px 2px 0;
   color: #6b7280;
   font-size: 12px;
+}
+/* ---- Note Taker AI step ------------------------------------------------ */
+
+.ai-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 110px;
+  margin: 18px 0 10px;
+  padding: 20px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.03);
+  text-align: center;
+}
+
+.ai-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.ai-status.is-ok {
+  color: #1f8a4c;
+}
+
+.ai-status svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.ai-download {
+  padding: 10px 20px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 999px;
+  background: #fff;
+  color: #111;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    transform 0.1s ease,
+    border-color 0.15s ease;
+}
+
+.ai-download:hover {
+  background: #f4f4f5;
+  border-color: rgba(0, 0, 0, 0.25);
+}
+
+.ai-download:active {
+  transform: scale(0.97);
+}
+
+.ai-download:focus-visible,
+.text-btn:focus-visible {
+  outline: 2px solid #6599c6;
+  outline-offset: 2px;
+}
+
+.text-btn {
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: rgba(0, 0, 0, 0.55);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.text-btn:hover {
+  color: rgba(0, 0, 0, 0.85);
+}
+
+.step-note {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: center;
+  color: rgba(0, 0, 0, 0.5);
+}
+
+.ai-card .step-note[role="alert"] {
+  margin: 0;
+  color: #c0392b;
 }

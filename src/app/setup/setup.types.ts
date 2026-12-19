@@ -94,6 +94,7 @@ export type Step =
   | "language"
   | "design"
   | "font"
+  |"note-ai"
   | "test"
   | "done";
 
@@ -106,6 +107,7 @@ export const DOT_STEPS: Step[] = [
   "language",
   "design",
   "font",
+  "note-ai",
   "test",
 ];
 

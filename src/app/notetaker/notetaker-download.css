@@ -41,3 +41,63 @@
   background: #75b58b;
   transition: width .4s ease;
 }
+
+.notetaker-download-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.notetaker-download .notetaker-error {
+  margin-top: 10px;
+}
+
+/* Keeps a sliver visible at 0% and never overflows */
+.notetaker-progress-bar {
+  min-width: 6px;
+  max-width: 100%;
+}
+
+/* =================================
+   RESPONSIVE
+================================= */
+
+@media (max-width: 600px) {
+  .notetaker-download {
+    margin-bottom: 16px;
+    padding: 13px;
+  }
+
+  .notetaker-download-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Cancel button goes full width under the size text */
+  .notetaker-download-row .notetaker-tool-btn {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .notetaker-progress {
+    height: 8px;
+  }
+
+  /* Download / Try again button fills the card */
+  .notetaker-download .notetaker-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  .notetaker-download-row .notetaker-tool-btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notetaker-progress-bar {
+    transition: none;
+  }
+}

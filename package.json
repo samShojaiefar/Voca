@@ -1,6 +1,6 @@
 {
   "name": "voca",
-  "version": "0.3.2",
+  "version": "0.3.4",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -61,12 +61,26 @@
       {
         "from": "electron/whisper.cpp/build/bin",
         "to": "whisper.cpp/build/bin",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "electron/whisper.cpp/models",
         "to": "whisper.cpp/models",
-        "filter": ["*.bin"]
+        "filter": [
+          "*.bin"
+        ]
+      },
+      {
+        "from": "electron/llama",
+        "to": "llama",
+        "filter": [
+          "**/*",
+          "!**/*.gguf",
+          "!models/**",
+          "!model/**"
+        ]
       }
     ],
     "win": {

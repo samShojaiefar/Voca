@@ -15,18 +15,22 @@ const path = require("path");
 const fs = require("fs");
 const http = require("http");
 const https = require("https");
-const { pipeline } = require("stream");
 const { once } = require("events");
 const os = require("os");
 const { randomUUID } = require("crypto");
 const { spawn } = require("child_process");
 const { uIOhook, UiohookKey } = require("uiohook-napi");
 
-const WHISPER_DIR = app.isPackaged
-  ? path.join(process.resourcesPath, "whisper.cpp")
-  : path.join(__dirname, "whisper.cpp");
+// ---------------------------------------------------------------------------
+// Paths
+// ---------------------------------------------------------------------------
 
 const exeName = process.platform === "win32" ? ".exe" : "";
+const RESOURCE_ROOT = app.isPackaged ? process.resourcesPath : __dirname;
+const WHISPER_DIR = path.join(RESOURCE_ROOT, "whisper.cpp");
+const LLAMA_DIR = path.join(RESOURCE_ROOT, "llama");
+
+const firstExisting = (paths) => paths.find((p) => fs.existsSync(p)) || null;
 
 const WHISPER_BIN_CANDIDATES = [
   path.join(WHISPER_DIR, "build", "bin", `whisper-cli${exeName}`),
@@ -38,47 +42,44 @@ const WHISPER_BIN_CANDIDATES = [
   path.join(WHISPER_DIR, `main${exeName}`),
 ];
 
-function resolveWhisperBinPath() {
-  for (const candidate of WHISPER_BIN_CANDIDATES) {
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-
-
+const WHISPER_BIN_PATH = firstExisting(WHISPER_BIN_CANDIDATES);
+if (!WHISPER_BIN_PATH) {
   console.error(
-    "[Voca] Could not find a whisper.cpp binary. Looked in:\n" +
-      WHISPER_BIN_CANDIDATES.map((p) => "  - " + p).join("\n")
+    "[Voca] whisper.cpp binary not found. Looked in:\n" +
+      WHISPER_BIN_CANDIDATES.map((p) => `  - ${p}`).join("\n")
   );
-
-  return WHISPER_BIN_CANDIDATES[0];
 }
-
-const WHISPER_BIN_PATH = resolveWhisperBinPath();
-
-const LLAMA_DIR = app.isPackaged
-  ? path.join(process.resourcesPath, "llama")
-  : path.join(__dirname, "llama");
+// Keep a path in error messages even when the binary is missing.
+const WHISPER_BIN = WHISPER_BIN_PATH || WHISPER_BIN_CANDIDATES[0];
 
 const LLAMA_PORT = 8765;
-const LLAMA_MODEL_FILE = "electron/llama/models/Qwen3-0.6B-Q8_0.gguf";
+const LLAMA_MODEL_NAME = "Qwen3-0.6B-Q8_0.gguf";
+const LLAMA_REPO = "Qwen/Qwen3-0.6B-GGUF";
+const LLAMA_MODEL_URL = `https://huggingface.co/${LLAMA_REPO}/resolve/main/${LLAMA_MODEL_NAME}`;
 
-// The model is NOT shipped inside the installer (it is ~640 MB). The user
-// downloads it from the Note Taker page; it is stored in the app-data folder
-// so it survives app updates:  %APPDATA%/<app>/models/Qwen3-0.6B-Q8_0.gguf
-const LLAMA_MODEL_URL =
-  "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf";
-const LLAMA_MODELS_DIR = path.join(app.getPath("userData"), "models");
-const LLAMA_DOWNLOAD_PATH = path.join(LLAMA_MODELS_DIR, LLAMA_MODEL_FILE);
+// The downloaded model is saved here, in the user data folder, so it survives
+// app updates:  %APPDATA%/<app name>/ai-models/Qwen3-0.6B-Q8_0.gguf
+// The Note Taker's llama-server reads the model from this same path.
+const LLAMA_MODELS_DIR = path.join(app.getPath("userData"), "ai-models");
+const LLAMA_DOWNLOAD_PATH = path.join(LLAMA_MODELS_DIR, LLAMA_MODEL_NAME);
 
-function findLlamaModel() {
-  const candidates = [
-    LLAMA_DOWNLOAD_PATH,
-    path.join(LLAMA_DIR, "models", LLAMA_MODEL_FILE),
-  ];
+// Optional copy shipped inside the app (resources/llama/models/).
+const LLAMA_BUNDLED_PATH = path.join(LLAMA_DIR, "models", LLAMA_MODEL_NAME);
 
-  return candidates.find((p) => fs.existsSync(p)) || null;
-}
+// Model folder next to the installed app:
+// C:\Users\<you>\AppData\Local\Programs\voca\resources\llama\model\
+const LLAMA_MODEL_DIR_PATH = path.join(LLAMA_DIR, "model", LLAMA_MODEL_NAME);
+
+// Older builds saved the model in a deeper folder. Still found if it exists.
+const LLAMA_LEGACY_PATH = path.join(
+  app.getPath("userData"),
+  "models",
+  "electron",
+  "llama",
+  "models",
+  LLAMA_MODEL_NAME
+);
+const LLAMA_LOG_PATH = path.join(app.getPath("userData"), "local-ai.log");
 
 const LLAMA_BIN_CANDIDATES = [
   path.join(LLAMA_DIR, `llama-server${exeName}`),
@@ -86,8 +87,12 @@ const LLAMA_BIN_CANDIDATES = [
   path.join(LLAMA_DIR, "build", "bin", `llama-server${exeName}`),
 ];
 
+// ---------------------------------------------------------------------------
+// Local AI state
+// ---------------------------------------------------------------------------
+
 let llamaProc = null;
-// "stopped" | "missing" (model not downloaded) | "starting" | "ready" | "error"
+// "stopped" | "missing" | "starting" | "ready" | "error"
 let llamaState = "stopped";
 // Why the last start failed, shown in the app (a packaged app has no console).
 let llamaLastError = "";
@@ -102,29 +107,57 @@ let llamaDownload = {
 // The running download: { cancelled, req, file, total }. Null when idle.
 let llamaDownloadJob = null;
 
-function resolveLlamaBinPath() {
-  return LLAMA_BIN_CANDIDATES.find((p) => fs.existsSync(p)) || null;
-}
-
-// Startup output of the local AI is saved here, so a packaged app (no console)
-// can still be diagnosed:  %APPDATA%/<app>/local-ai.log
-const LLAMA_LOG_PATH = path.join(app.getPath("userData"), "local-ai.log");
+// ---------------------------------------------------------------------------
+// Logging
+// ---------------------------------------------------------------------------
 
 function llamaLog(line) {
   try {
-    fs.appendFileSync(
-      LLAMA_LOG_PATH,
-      `[${new Date().toISOString()}] ${line}\n`
-    );
-  } catch {}
+    fs.appendFileSync(LLAMA_LOG_PATH, `[${new Date().toISOString()}] ${line}\n`);
+  } catch {
+    // Logging must never crash the app.
+  }
 }
 
-function failLlamaStart(message) {
+function setLlamaError(message) {
   llamaState = "error";
   llamaLastError = message;
   console.error("[Voca]", message);
   llamaLog(message);
 }
+
+// ---------------------------------------------------------------------------
+// Model and binary lookup
+// ---------------------------------------------------------------------------
+
+function findLlamaModel() {
+  return firstExisting([
+    LLAMA_MODEL_DIR_PATH,
+    LLAMA_DOWNLOAD_PATH,
+    LLAMA_LEGACY_PATH,
+    LLAMA_BUNDLED_PATH,
+  ]);
+}
+
+function resolveLlamaBinPath() {
+  return firstExisting(LLAMA_BIN_CANDIDATES);
+}
+
+// Runs at every launch. Logs whether the model exists and returns its path or null.
+function checkLocalAiModel() {
+  const found = findLlamaModel();
+  const line = found
+    ? `Model check: FOUND at ${found}`
+    : `Model check: NOT FOUND. Expected at ${LLAMA_DOWNLOAD_PATH}`;
+
+  console.log("[Voca]", line);
+  llamaLog(line);
+  return found;
+}
+
+// ---------------------------------------------------------------------------
+// Server lifecycle
+// ---------------------------------------------------------------------------
 
 function markLlamaReady(proc) {
   if (llamaProc !== proc || llamaState === "ready") return;
@@ -135,27 +168,26 @@ function markLlamaReady(proc) {
   llamaLog("Ready");
 }
 
-// llama-server answers GET /health with 200 once the model is loaded (503
-// while loading). This does not depend on the wording of its log output.
+// llama-server answers GET /health with 200 once the model is loaded (503 while loading).
+// This does not depend on the wording of its log output.
 function waitForLlamaReady(proc) {
-  const startedAt = Date.now();
+  const deadline = Date.now() + 180_000;
 
-  const tick = () => {
+  const poll = () => {
     // Stopped, crashed or replaced: nothing left to wait for.
     if (llamaProc !== proc || llamaState !== "starting") return;
 
-    if (Date.now() - startedAt > 180000) {
-      failLlamaStart("Local AI took too long to start (over 3 minutes).");
+    if (Date.now() > deadline) {
+      setLlamaError("Local AI took too long to start (over 3 minutes).");
       return;
     }
 
-    const retry = () => setTimeout(tick, 700);
+    const retry = () => setTimeout(poll, 700);
 
     const req = http.get(
       { host: "127.0.0.1", port: LLAMA_PORT, path: "/health", timeout: 2000 },
       (res) => {
         res.resume();
-
         if (res.statusCode === 200) markLlamaReady(proc);
         else retry();
       }
@@ -165,25 +197,26 @@ function waitForLlamaReady(proc) {
     req.on("error", retry);
   };
 
-  setTimeout(tick, 700);
+  setTimeout(poll, 700);
 }
 
 function startLlamaServer() {
   if (llamaProc) return; // already running
 
-  const bin = resolveLlamaBinPath();
   const model = findLlamaModel();
 
-  // No model yet: not an error, the user can download it from the Note Taker.
+  // No model yet is not an error. The user can download it from the Note Taker.
   if (!model) {
     llamaState = "missing";
     llamaLastError = "";
     console.log("[Voca] Local AI model not downloaded yet.");
+    llamaLog(`Model not found at ${LLAMA_DOWNLOAD_PATH}`);
     return;
   }
 
+  const bin = resolveLlamaBinPath();
   if (!bin) {
-    failLlamaStart(
+    setLlamaError(
       `llama-server${exeName} was not found in the app. Expected: ${LLAMA_BIN_CANDIDATES[0]}`
     );
     return;
@@ -204,14 +237,13 @@ function startLlamaServer() {
   console.log("[Voca] Starting local AI...");
 
   let proc;
-
   try {
     proc = spawn(
       bin,
       [
         "-m", model,
         "-c", "8192", // context: long meeting transcripts + the answer
-        "-np", "1", // one slot, so all 4096 tokens go to one request
+        "-np", "1", // one slot, so all tokens go to one request
         "-t", String(threads),
         "--jinja", // needed to switch Qwen3 thinking off per request
         "--no-webui",
@@ -221,51 +253,51 @@ function startLlamaServer() {
       { windowsHide: true, cwd: path.dirname(bin) }
     );
   } catch (err) {
-    failLlamaStart(`Failed to start local AI: ${err.message}`);
+    setLlamaError(`Failed to start local AI: ${err.message}`);
     return;
   }
 
   llamaProc = proc;
 
-  // Last bit of output, used to explain an unexpected exit.
+  // Keep the end of the output so an unexpected exit can be explained.
   let tail = "";
 
-  const onLog = (data) => {
+  const onOutput = (data) => {
     const text = data.toString();
-
     tail = (tail + text).slice(-1000);
     llamaLog(text.trim());
 
     if (/listening/i.test(text)) markLlamaReady(proc);
-    else if (/error|failed/i.test(text)) {
-      console.error("[Voca] llama-server:", text.trim());
-    }
   };
 
-  proc.stdout.on("data", onLog);
-  proc.stderr.on("data", onLog);
+  proc.stdout.on("data", onOutput);
+  proc.stderr.on("data", onOutput);
+
+  // "error" and "close" can both fire for one failure, so only the first one reports.
+  let ended = false;
 
   proc.on("error", (err) => {
+    if (ended) return;
+    ended = true;
     if (llamaProc === proc) llamaProc = null;
-    failLlamaStart(`Local AI process error: ${err.message}`);
+    setLlamaError(`Local AI process error: ${err.message}`);
   });
 
   proc.on("close", (code) => {
+    if (ended) return;
+    ended = true;
     if (llamaProc === proc) llamaProc = null;
 
     // "stopped" means we killed it on purpose.
     if (llamaState === "stopped") return;
 
-    // 0xC0000135: Windows could not find a DLL that llama-server needs.
+    // 0xC0000135 means a DLL next to llama-server.exe is missing.
     const missingDll = code === 3221225781 || code === -1073741515;
-
     const lastLines = tail.trim().split("\n").slice(-3).join(" ").slice(0, 300);
 
-    failLlamaStart(
+    setLlamaError(
       `Local AI exited unexpectedly (code ${code}).` +
-        (missingDll
-          ? " A DLL next to llama-server.exe is missing."
-          : "") +
+        (missingDll ? " A DLL next to llama-server.exe is missing." : "") +
         (lastLines ? ` ${lastLines}` : "")
     );
   });
@@ -273,33 +305,46 @@ function startLlamaServer() {
   waitForLlamaReady(proc);
 }
 
+function stopLlamaServer() {
+  llamaState = "stopped";
+
+  if (!llamaProc) return;
+
+  try {
+    llamaProc.kill();
+  } catch (err) {
+    console.error("[Voca] Could not stop local AI:", err);
+  }
+
+  llamaProc = null;
+}
+
 // ---------------------------------------------------------------------------
 // Model download (Hugging Face -> userData/models)
 // ---------------------------------------------------------------------------
 
-// Model download: resumable, tries each source in turn, retries with
-// backoff, and keeps the partial file so a dropped connection picks up where
-// it stopped instead of starting over. The file is installed only after its
-// size and GGUF header check out.
+// Resumable, tries each source in turn, retries with backoff, and keeps the
+// partial file so a dropped connection picks up where it stopped. The file is
+// installed only after its size and GGUF header check out.
 
-// Tried in order. The mirror serves the same file as Hugging Face.
+// Tried in order. The mirror and ModelScope serve the same official Qwen file.
 const LLAMA_MODEL_SOURCES = [
   { name: "Hugging Face", url: LLAMA_MODEL_URL },
   {
     name: "mirror",
-    url: "https://hf-mirror.com/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf",
+    url: `https://hf-mirror.com/${LLAMA_REPO}/resolve/main/${LLAMA_MODEL_NAME}`,
   },
   {
-    // Same official Qwen Q8_0 file, hosted on ModelScope (China-friendly).
-    name: "ModelScope",
-    url: "https://www.modelscope.cn/models/Qwen/Qwen3-0.6B-GGUF/resolve/master/Qwen3-0.6B-Q8_0.gguf",
+    name: "ModelScope", // China-friendly
+    url: `https://www.modelscope.cn/models/${LLAMA_REPO}/resolve/master/${LLAMA_MODEL_NAME}`,
   },
 ];
 
 const LLAMA_DL_ATTEMPTS_PER_SOURCE = 3;
-const LLAMA_DL_CONNECT_TIMEOUT_MS = 20000; // waiting for the server to answer
-const LLAMA_DL_STALL_TIMEOUT_MS = 30000; // no bytes for this long = stalled
+const LLAMA_DL_CONNECT_TIMEOUT_MS = 20_000; // waiting for the server to answer
+const LLAMA_DL_STALL_TIMEOUT_MS = 30_000; // no bytes for this long = stalled
 const LLAMA_DL_BACKOFF_MS = 1500; // doubled after each failed attempt
+const LLAMA_DL_REDIRECT_LIMIT = 5;
 
 function fileSizeSync(file) {
   try {
@@ -341,12 +386,8 @@ function cancelLlamaDownload() {
 
   if (job) {
     job.cancelled = true;
-    try {
-      job.req?.destroy();
-    } catch {}
-    try {
-      job.file?.destroy();
-    } catch {}
+    job.req?.destroy();
+    job.file?.destroy();
   }
 
   try {
@@ -354,8 +395,8 @@ function cancelLlamaDownload() {
   } catch {}
 }
 
-// Opens the response, following redirects (Hugging Face sends the file
-// through a CDN). Asks for bytes from `start` onward when start > 0.
+// Opens the response, following redirects (Hugging Face sends the file through
+// a CDN). Asks for bytes from `start` onward when start > 0.
 function openLlamaResponse(job, url, start, redirects = 0) {
   return new Promise((resolve, reject) => {
     const headers = { "User-Agent": "Voca" };
@@ -364,7 +405,9 @@ function openLlamaResponse(job, url, start, redirects = 0) {
     console.log(`[Voca] Model download: requesting ${url} (from byte ${start})`);
 
     const req = https.get(url, { headers }, (res) => {
-      console.log(`[Voca] Model download: HTTP ${res.statusCode} from ${new URL(url).host}`);
+      console.log(
+        `[Voca] Model download: HTTP ${res.statusCode} from ${new URL(url).host}`
+      );
 
       if (
         [301, 302, 303, 307, 308].includes(res.statusCode) &&
@@ -372,7 +415,7 @@ function openLlamaResponse(job, url, start, redirects = 0) {
       ) {
         res.resume();
 
-        if (redirects >= 5) {
+        if (redirects >= LLAMA_DL_REDIRECT_LIMIT) {
           reject(new Error("Too many redirects."));
           return;
         }
@@ -393,9 +436,7 @@ function openLlamaResponse(job, url, start, redirects = 0) {
 
     // Connect timeout here; the stall timeout takes over once data flows.
     req.setTimeout(LLAMA_DL_CONNECT_TIMEOUT_MS);
-    req.on("timeout", () =>
-      req.destroy(new Error("The connection timed out."))
-    );
+    req.on("timeout", () => req.destroy(new Error("The connection timed out.")));
     req.on("error", reject);
   });
 }
@@ -595,40 +636,14 @@ function downloadLlamaModel() {
   );
 }
 
-function stopLlamaServer() {
-  llamaState = "stopped";
-
-  if (!llamaProc) return;
-
-  try {
-    llamaProc.kill();
-  } catch (err) {
-    console.error("[Voca] Could not stop local AI:", err);
-  }
-
-  llamaProc = null;
-}
-
 // ---------------------------------------------------------------------------
 // Whisper model options (user picks one during setup)
 // ---------------------------------------------------------------------------
 
 const MODEL_OPTIONS = [
-  {
-    id: "ggml-tiny-q5_1.bin",
-    label: "Tiny (q5_1)",
-    desc: "Fastest, lowest accuracy",
-  },
-  {
-    id: "ggml-base-q5_1.bin",
-    label: "Base (q5_1)",
-    desc: "Balanced speed and accuracy",
-  },
-  {
-    id: "ggml-small.bin",
-    label: "Small",
-    desc: "Most accurate, slowest on CPU",
-  },
+  { id: "ggml-tiny-q5_1.bin", label: "Tiny (q5_1)", desc: "Fastest, lowest accuracy" },
+  { id: "ggml-base-q5_1.bin", label: "Base (q5_1)", desc: "Balanced speed and accuracy" },
+  { id: "ggml-small.bin", label: "Small", desc: "Most accurate, slowest on CPU" },
 ];
 
 const DEFAULT_MODEL = "ggml-base-q5_1.bin";
@@ -646,7 +661,6 @@ const LANGUAGE_SWITCH_KEY = UiohookKey.L; // used together with Ctrl + Shift
 
 const LANGUAGE_OPTIONS = [
   { id: "auto", label: "Auto-detect" },
-
   { id: "en", label: "English" },
   { id: "zh", label: "Chinese" },
   { id: "de", label: "German" },
@@ -775,9 +789,7 @@ function getLanguagePrefs() {
 function getActiveLanguage() {
   const { primary, secondary } = getLanguagePrefs();
 
-  return secondary && config.activeLanguage === "secondary"
-    ? secondary
-    : primary;
+  return secondary && config.activeLanguage === "secondary" ? secondary : primary;
 }
 
 function getLanguageLabel(id) {
@@ -831,37 +843,17 @@ process.on("uncaughtException", (err) => {
 // ---------------------------------------------------------------------------
 
 const KEY_OPTIONS = [
-  {
-    id: "alt",
-    label: "Alt",
-    codes: [UiohookKey.Alt, UiohookKey.AltRight],
-  },
-  {
-    id: "ctrl",
-    label: "Ctrl",
-    codes: [UiohookKey.Ctrl, UiohookKey.CtrlRight],
-  },
-  {
-    id: "shift",
-    label: "Shift",
-    codes: [UiohookKey.Shift, UiohookKey.ShiftRight],
-  },
+  { id: "alt", label: "Alt", codes: [UiohookKey.Alt, UiohookKey.AltRight] },
+  { id: "ctrl", label: "Ctrl", codes: [UiohookKey.Ctrl, UiohookKey.CtrlRight] },
+  { id: "shift", label: "Shift", codes: [UiohookKey.Shift, UiohookKey.ShiftRight] },
   {
     id: "meta",
     label: process.platform === "darwin" ? "Cmd" : "Win",
     codes: [UiohookKey.Meta, UiohookKey.MetaRight],
   },
-  {
-    id: "capslock",
-    label: "Caps Lock",
-    codes: [UiohookKey.CapsLock],
-  },
-  {
-    id: "tab",
-    label: "Tab",
-    codes: [UiohookKey.Tab],
-  },
-  // NEW: hold two keys together
+  { id: "capslock", label: "Caps Lock", codes: [UiohookKey.CapsLock] },
+  { id: "tab", label: "Tab", codes: [UiohookKey.Tab] },
+  // Hold two keys together
   {
     id: "alt+shift",
     label: "Alt + Shift",
@@ -896,24 +888,15 @@ const CONFIG_PATH = path.join(app.getPath("userData"), "voca-config.json");
 function loadConfig() {
   try {
     const raw = fs.readFileSync(CONFIG_PATH, "utf-8");
-
-    return {
-      ...DEFAULT_CONFIG,
-      ...JSON.parse(raw),
-    };
+    return { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
   } catch {
-    return {
-      ...DEFAULT_CONFIG,
-    };
+    return { ...DEFAULT_CONFIG };
   }
 }
 
 function saveConfig(cfg) {
   try {
-    fs.mkdirSync(path.dirname(CONFIG_PATH), {
-      recursive: true,
-    });
-
+    fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
     fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2));
   } catch (err) {
     console.error("Failed to save config:", err);
@@ -931,6 +914,7 @@ let mainWin = null;
 // ---------------------------------------------------------------------------
 
 const MAX_HISTORY = 100;
+const DAY_FILE_RE = /^\d{4}-\d{2}-\d{2}\.md$/;
 
 function historyDir() {
   return path.join(app.getPath("documents"), "Voca");
@@ -944,7 +928,7 @@ function loadHistoryFromMarkdown() {
   try {
     const files = fs
       .readdirSync(historyDir())
-      .filter((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f))
+      .filter((f) => DAY_FILE_RE.test(f))
       .sort()
       .reverse(); // newest day first
 
@@ -965,13 +949,7 @@ function loadHistoryFromMarkdown() {
         dayEntries.push({
           id: `${file}-${i}`,
           text,
-          at: new Date(
-            y,
-            m - 1,
-            d,
-            Number(parts[i]),
-            Number(parts[i + 1])
-          ).getTime(),
+          at: new Date(y, m - 1, d, Number(parts[i]), Number(parts[i + 1])).getTime(),
         });
       }
 
@@ -993,9 +971,7 @@ function loadHistoryFromMarkdown() {
 // are kept. Other files in the folder are left alone.
 function clearHistoryFileContents() {
   try {
-    const files = fs
-      .readdirSync(historyDir())
-      .filter((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f));
+    const files = fs.readdirSync(historyDir()).filter((f) => DAY_FILE_RE.test(f));
 
     for (const file of files) {
       try {
@@ -1054,37 +1030,38 @@ function addToHistory(text) {
 let vocaServer = null;
 let vocaBaseUrl = null;
 
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".webp": "image/webp",
+};
+
+const isFile = (p) => {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+
 function startVocaServer() {
   if (!app.isPackaged) {
     vocaBaseUrl = "http://localhost:3000";
     return Promise.resolve();
   }
-  // out/ sits next to the electron/ folder (same layout loadFile used before).
+
+  // out/ sits next to the electron/ folder.
   const outDir = path.resolve(__dirname, "..", "out");
-
-  const mimeTypes = {
-    ".html": "text/html; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".json": "application/json; charset=utf-8",
-    ".txt": "text/plain; charset=utf-8",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".ico": "image/x-icon",
-    ".woff": "font/woff",
-    ".woff2": "font/woff2",
-    ".webp": "image/webp",
-  };
-
-  const isFile = (p) => {
-    try {
-      return fs.statSync(p).isFile();
-    } catch {
-      return false;
-    }
-  };
 
   return new Promise((resolve, reject) => {
     vocaServer = http.createServer((req, res) => {
@@ -1115,7 +1092,7 @@ function startVocaServer() {
 
         res.writeHead(200, {
           "Content-Type":
-            mimeTypes[path.extname(filePath).toLowerCase()] ||
+            MIME_TYPES[path.extname(filePath).toLowerCase()] ||
             "application/octet-stream",
         });
 
@@ -1148,35 +1125,7 @@ function startVocaServer() {
 // Dynamic key support
 // ---------------------------------------------------------------------------
 
-function getKeyCodes(keyId) {
-  // NEW: combo such as "alt+shift" or "keycode:56+keycode:42" —
-  // returns every key code that belongs to the combo.
-  if (keyId.includes("+")) {
-    return [...new Set(getKeyGroups(keyId).flat())];
-  }
-
-  // Dynamically detected key
-  if (keyId.startsWith("keycode:")) {
-    const code = Number(keyId.replace("keycode:", ""));
-
-    if (!Number.isNaN(code)) {
-      return [code];
-    }
-  }
-
-  // Normal predefined key
-  const opt = KEY_OPTIONS.find((key) => key.id === keyId);
-
-  return opt ? opt.codes : KEY_OPTIONS[0].codes;
-}
-
-// ---------------------------------------------------------------------------
-// NEW: combo support (e.g. hold Alt + Shift together)
-// A trigger is a list of "groups". The trigger is held when at least one key
-// from EVERY group is down. A single key is just one group; Alt + Shift is
-// two groups: [Alt, AltRight] and [Shift, ShiftRight].
-// ---------------------------------------------------------------------------
-
+// Modifiers can be pressed as left or right key. Each pair is one "group".
 const MODIFIER_PAIRS = [
   [UiohookKey.Alt, UiohookKey.AltRight],
   [UiohookKey.Ctrl, UiohookKey.CtrlRight],
@@ -1197,12 +1146,30 @@ function withModifierSiblings(codes) {
   return [...out];
 }
 
+function getKeyCodes(keyId) {
+  // Combo such as "alt+shift" or "keycode:56+keycode:42": every key code in it.
+  if (keyId.includes("+")) {
+    return [...new Set(getKeyGroups(keyId).flat())];
+  }
+
+  // Dynamically detected key
+  if (keyId.startsWith("keycode:")) {
+    const code = Number(keyId.replace("keycode:", ""));
+    if (!Number.isNaN(code)) return [code];
+  }
+
+  // Predefined key
+  const opt = KEY_OPTIONS.find((key) => key.id === keyId);
+  return opt ? opt.codes : KEY_OPTIONS[0].codes;
+}
+
+// A trigger is a list of "groups". It is held when at least one key from EVERY
+// group is down. A single key is one group; Alt + Shift is two groups.
 function getKeyGroups(keyId) {
   const parts = keyId.split("+");
 
   return parts.map((part) => {
     const codes = getKeyCodes(part);
-
     return parts.length > 1 ? withModifierSiblings(codes) : codes;
   });
 }
@@ -1226,77 +1193,67 @@ const pressedKeys = new Set();
 // Used by the macOS permission check (Input Monitoring can't be queried).
 let keyEventsReceived = false;
 
+let activeKeyCodes = getKeyCodes(config.triggerKey);
+let activeKeyGroups = getKeyGroups(config.triggerKey);
+
 function isTriggerHeld() {
   return activeKeyGroups.every((group) =>
     group.some((code) => pressedKeys.has(code))
   );
 }
 
-let activeKeyCodes = getKeyCodes(config.triggerKey);
-
-let activeKeyGroups = getKeyGroups(config.triggerKey);
-
 // ---------------------------------------------------------------------------
-// Convert uIOhook keycode → readable name
+// Keycode -> readable name
 // ---------------------------------------------------------------------------
+
+const SPECIAL_KEY_LABELS = {
+  [UiohookKey.Alt]: "Alt",
+  [UiohookKey.AltRight]: "Right Alt",
+  [UiohookKey.Ctrl]: "Ctrl",
+  [UiohookKey.CtrlRight]: "Right Ctrl",
+  [UiohookKey.Shift]: "Shift",
+  [UiohookKey.ShiftRight]: "Right Shift",
+  [UiohookKey.Meta]: "Windows",
+  [UiohookKey.MetaRight]: "Right Windows",
+  [UiohookKey.Space]: "Space",
+  [UiohookKey.Enter]: "Enter",
+  [UiohookKey.Esc]: "Escape",
+  [UiohookKey.Tab]: "Tab",
+  [UiohookKey.Backspace]: "Backspace",
+  [UiohookKey.CapsLock]: "Caps Lock",
+  [UiohookKey.Delete]: "Delete",
+  [UiohookKey.Home]: "Home",
+  [UiohookKey.End]: "End",
+  [UiohookKey.PageUp]: "Page Up",
+  [UiohookKey.PageDown]: "Page Down",
+  [UiohookKey.UpArrow]: "Arrow Up",
+  [UiohookKey.DownArrow]: "Arrow Down",
+  [UiohookKey.LeftArrow]: "Arrow Left",
+  [UiohookKey.RightArrow]: "Arrow Right",
+  [UiohookKey.F1]: "F1",
+  [UiohookKey.F2]: "F2",
+  [UiohookKey.F3]: "F3",
+  [UiohookKey.F4]: "F4",
+  [UiohookKey.F5]: "F5",
+  [UiohookKey.F6]: "F6",
+  [UiohookKey.F7]: "F7",
+  [UiohookKey.F8]: "F8",
+  [UiohookKey.F9]: "F9",
+  [UiohookKey.F10]: "F10",
+  [UiohookKey.F11]: "F11",
+  [UiohookKey.F12]: "F12",
+};
+
+// Reverse lookup of the enum name, built once.
+const UIOHOOK_NAME_BY_CODE = new Map(
+  Object.entries(UiohookKey).map(([name, value]) => [value, name])
+);
 
 function getKeyLabel(keycode) {
-  const specialLabels = {
-    [UiohookKey.Alt]: "Alt",
-    [UiohookKey.AltRight]: "Right Alt",
-    [UiohookKey.Ctrl]: "Ctrl",
-    [UiohookKey.CtrlRight]: "Right Ctrl",
-    [UiohookKey.Shift]: "Shift",
-    [UiohookKey.ShiftRight]: "Right Shift",
-    [UiohookKey.Meta]: "Windows",
-    [UiohookKey.MetaRight]: "Right Windows",
-    [UiohookKey.Space]: "Space",
-    [UiohookKey.Enter]: "Enter",
-    [UiohookKey.Esc]: "Escape",
-    [UiohookKey.Tab]: "Tab",
-    [UiohookKey.Backspace]: "Backspace",
-    [UiohookKey.CapsLock]: "Caps Lock",
-    [UiohookKey.Delete]: "Delete",
-    [UiohookKey.Home]: "Home",
-    [UiohookKey.End]: "End",
-    [UiohookKey.PageUp]: "Page Up",
-    [UiohookKey.PageDown]: "Page Down",
-    [UiohookKey.UpArrow]: "Arrow Up",
-    [UiohookKey.DownArrow]: "Arrow Down",
-    [UiohookKey.LeftArrow]: "Arrow Left",
-    [UiohookKey.RightArrow]: "Arrow Right",
-  };
+  if (SPECIAL_KEY_LABELS[keycode]) return SPECIAL_KEY_LABELS[keycode];
 
-  if (specialLabels[keycode]) {
-    return specialLabels[keycode];
-  }
-
-  // F1-F12
-  const functionKeys = {
-    [UiohookKey.F1]: "F1",
-    [UiohookKey.F2]: "F2",
-    [UiohookKey.F3]: "F3",
-    [UiohookKey.F4]: "F4",
-    [UiohookKey.F5]: "F5",
-    [UiohookKey.F6]: "F6",
-    [UiohookKey.F7]: "F7",
-    [UiohookKey.F8]: "F8",
-    [UiohookKey.F9]: "F9",
-    [UiohookKey.F10]: "F10",
-    [UiohookKey.F11]: "F11",
-    [UiohookKey.F12]: "F12",
-  };
-
-  if (functionKeys[keycode]) {
-    return functionKeys[keycode];
-  }
-
-  // Try to find the enum name automatically
-  for (const [name, value] of Object.entries(UiohookKey)) {
-    if (value === keycode) {
-      return name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
-    }
-  }
+  const name = UIOHOOK_NAME_BY_CODE.get(keycode);
+  if (name) return name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
 
   return `Key ${keycode}`;
 }
@@ -1324,13 +1281,19 @@ function getTriggerKeyLabel(keyId) {
 // Windows
 // ---------------------------------------------------------------------------
 
-// Full-screen bounds of the primary display, captured when the notch window
-// is created. Used to restore the window after the Wikipedia card closes.
+// Full-screen bounds of the primary display, captured when the notch window is
+// created. Used to restore the window after the Wikipedia card closes.
 let notchDisplayBounds = null;
 
 // Size of the strip that accepts clicks while the Wikipedia card is open.
 const CARD_CAPTURE_W = 520;
 const CARD_CAPTURE_H = 280;
+
+const WEB_PREFERENCES = {
+  preload: path.join(__dirname, "preload.js"),
+  contextIsolation: true,
+  nodeIntegration: false,
+};
 
 function createNotchWindow() {
   const display = screen.getPrimaryDisplay();
@@ -1346,24 +1309,20 @@ function createNotchWindow() {
     frame: false,
     transparent: true,
     resizable: false,
-
     alwaysOnTop: true,
     skipTaskbar: true,
     focusable: false,
-
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+    webPreferences: WEB_PREFERENCES,
   });
 
   notchWin.setAlwaysOnTop(true, "floating");
 
   // Click-through by default, so the full-screen transparent window never
-  // blocks input to the apps underneath it. `forward: true` still delivers
-  // hover events to the page.
-  notchWin.setIgnoreMouseEvents(true, { forward: true });
+  // blocks input to the apps underneath it. Do NOT use `{ forward: true }`:
+  // on Windows it makes the cursor flicker between arrow and pointer over
+  // other windows. Hover is only needed while the Wikipedia card is open,
+  // and that path turns mouse events fully on (see setNotchCapture).
+  notchWin.setIgnoreMouseEvents(true);
 
   notchWin.loadURL(`${vocaBaseUrl}/`);
 
@@ -1373,8 +1332,8 @@ function createNotchWindow() {
 }
 
 // While the Wikipedia card is open, shrink the window to a strip at the top
-// center of the screen and make it clickable. Otherwise restore the
-// full-screen, click-through window.
+// center of the screen and make it clickable. Otherwise restore the full-screen,
+// click-through window.
 function setNotchCapture(capture) {
   if (!notchWin || notchWin.isDestroyed() || !notchDisplayBounds) return;
 
@@ -1395,7 +1354,7 @@ function setNotchCapture(capture) {
     notchWin.show();
     notchWin.focus();
   } else {
-    notchWin.setIgnoreMouseEvents(true, { forward: true });
+    notchWin.setIgnoreMouseEvents(true);
     notchWin.setFocusable(false);
     notchWin.setBounds(full);
   }
@@ -1409,19 +1368,13 @@ function createSetupWindow() {
     height: 700,
     resizable: true,
     title: "Set up Voca",
-
     titleBarStyle: "hidden",
     titleBarOverlay: {
       color: "#fff", // title bar background
       symbolColor: "#1e1e1e", // minimize/maximize/close icons
       height: 36,
     },
-
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+    webPreferences: WEB_PREFERENCES,
   });
 
   setupWin.loadURL(`${vocaBaseUrl}/setup`);
@@ -1429,13 +1382,11 @@ function createSetupWindow() {
   setupWin.on("closed", () => {
     setupWin = null;
 
-    // The notch may already exist (created for the test step), so
-    // quit whenever setup was closed without being finished.
+    // Quit whenever setup was closed without being finished.
     if (!config.setupComplete) {
       app.quit();
     } else {
-      // Setup finished (or was reopened and closed): make sure the
-      // main page is open and in front. No-op if it's already open.
+      // Setup finished (or reopened and closed): make sure the main page is open.
       createMainWindow();
     }
   });
@@ -1458,19 +1409,13 @@ function createMainWindow() {
     minWidth: 720,
     minHeight: 480,
     title: "Voca",
-
     titleBarStyle: "hidden",
     titleBarOverlay: {
       color: "#fff",
       symbolColor: "#1e1e1e",
       height: 36,
     },
-
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+    webPreferences: WEB_PREFERENCES,
   });
 
   mainWin.loadURL(`${vocaBaseUrl}/home`);
@@ -1489,12 +1434,9 @@ let tray = null;
 function createTray() {
   if (tray) return;
 
-  // Put a 256x256 (or at least 32x32) icon.ico at this path.
-  // Packaged builds must include it: either list it in the "files" globs,
-  // or add it to extraResources and use
-  // path.join(process.resourcesPath, "icon.ico") when app.isPackaged.
-  const iconPath = path.join(__dirname, "icon.ico");
-  const icon = nativeImage.createFromPath(iconPath);
+  // Needs icon.ico at this path. Packaged builds must include it via
+  // "files" or extraResources.
+  const icon = nativeImage.createFromPath(path.join(__dirname, "icon.ico"));
 
   tray = new Tray(icon);
   tray.setToolTip("Voca");
@@ -1528,9 +1470,8 @@ function completeSetupAndLaunchNotch(keyId, modelId) {
     config.model = modelId;
   }
 
-  // NEW: only accept ids we understand. The setup page sends a display
-  // label (e.g. "right alt") here, which used to silently overwrite a
-  // captured key and fall back to Alt.
+  // Only accept ids we understand. The setup page once sent a display label
+  // here, which silently overwrote a captured key.
   if (keyId && isValidKeyId(keyId)) {
     config.triggerKey = keyId;
 
@@ -1539,7 +1480,6 @@ function completeSetupAndLaunchNotch(keyId, modelId) {
   }
 
   config.setupComplete = true;
-
   saveConfig(config);
 
   if (setupWin && !setupWin.isDestroyed()) {
@@ -1556,12 +1496,12 @@ function completeSetupAndLaunchNotch(keyId, modelId) {
 }
 
 // ---------------------------------------------------------------------------
-// KEY CAPTURE MODE
+// Key capture mode
 // ---------------------------------------------------------------------------
 
 let keyCaptureActive = false;
 let keyCaptureWindow = null;
-let captureKeys = []; // NEW: every key held during capture (supports combos)
+let captureKeys = []; // every key held during capture (supports combos)
 
 function startKeyCapture(window) {
   keyCaptureActive = true;
@@ -1670,7 +1610,7 @@ function setupIpc() {
     return true;
   });
 
-  // Saves the name asked in setup (preload already calls this)
+  // Saves the name asked in setup (used in email sign-offs)
   ipcMain.handle("set-user-name", (_e, name) => {
     config.userName = String(name || "").trim();
     saveConfig(config);
@@ -1678,10 +1618,7 @@ function setupIpc() {
   });
 
   ipcMain.handle("get-key-options", () =>
-    KEY_OPTIONS.map(({ id, label }) => ({
-      id,
-      label,
-    }))
+    KEY_OPTIONS.map(({ id, label }) => ({ id, label }))
   );
 
   ipcMain.handle("get-config", () => ({
@@ -1704,7 +1641,7 @@ function setupIpc() {
 
   ipcMain.handle("get-local-ai-status", () => localAiStatus());
 
-  // Download the model (not bundled in the installer to keep it small).
+  // The model is not bundled in the installer to keep it small.
   ipcMain.handle("download-local-ai", () => {
     downloadLlamaModel();
     return localAiStatus();
@@ -1715,13 +1652,14 @@ function setupIpc() {
     return localAiStatus();
   });
 
-  // Frees the disk space again (only the downloaded copy, never the dev one).
+  // Frees disk space (only the downloaded copy, never the bundled one).
   ipcMain.handle("delete-local-ai-model", () => {
     cancelLlamaDownload();
     stopLlamaServer();
 
     try {
       fs.rmSync(LLAMA_DOWNLOAD_PATH, { force: true });
+      fs.rmSync(LLAMA_LEGACY_PATH, { force: true });
     } catch (err) {
       console.error("[Voca] Could not delete the model:", err);
     }
@@ -1748,13 +1686,12 @@ function setupIpc() {
     }))
   );
 
-  // The notch window (mic capture + overlay) normally only exists after
-  // setup finishes. The test step needs it earlier so dictation works.
+  // The notch window (mic capture + overlay) normally only exists after setup
+  // finishes. The test step needs it earlier so dictation works.
   ipcMain.handle("start-dictation-test", () => {
     if (!notchWin || notchWin.isDestroyed()) {
       createNotchWindow();
     }
-
     return true;
   });
 
@@ -1763,9 +1700,7 @@ function setupIpc() {
   ipcMain.handle("set-language-prefs", (_event, primary, secondary) => {
     config.primaryLanguage = isValidLanguageId(primary) ? primary : "auto";
     config.secondaryLanguage =
-      isValidLanguageId(secondary) && secondary !== "auto"
-        ? secondary
-        : "none";
+      isValidLanguageId(secondary) && secondary !== "auto" ? secondary : "none";
 
     config.activeLanguage = "primary";
 
@@ -1784,8 +1719,8 @@ function setupIpc() {
   });
 
   // ---------------------------------------------------------
-  // Permissions (only macOS needs them: the global key hook and the
-  // simulated paste require Accessibility / Input Monitoring).
+  // Permissions (only macOS needs them: the global key hook and the simulated
+  // paste require Accessibility / Input Monitoring).
   // Windows and Linux report "no permissions required".
   // ---------------------------------------------------------
 
@@ -1848,16 +1783,12 @@ function setupIpc() {
   });
 
   // ---------------------------------------------------------
-  // Start listening for a new trigger key
+  // Start / stop listening for a new trigger key
   // ---------------------------------------------------------
 
   ipcMain.on("start-key-capture", (event) => {
     startKeyCapture(event.sender);
   });
-
-  // ---------------------------------------------------------
-  // Stop listening for a new trigger key
-  // ---------------------------------------------------------
 
   ipcMain.on("stop-key-capture", () => {
     stopKeyCapture();
@@ -1869,15 +1800,13 @@ function setupIpc() {
 
   ipcMain.handle("finish-setup", (_event, keyId, modelId) => {
     stopKeyCapture();
-
     completeSetupAndLaunchNotch(keyId, modelId);
-
     return true;
   });
 
   // ---------------------------------------------------------
   // Audio recorded in the renderer (already a WAV, 16kHz mono)
-  // — hand it to whisper.cpp for transcription.
+  // -> whisper.cpp transcription.
   // ---------------------------------------------------------
 
   ipcMain.on("audio-recorded", (_event, wavData) => {
@@ -1908,6 +1837,7 @@ function setupIpc() {
 
     const buffer = Buffer.isBuffer(wavData) ? wavData : Buffer.from(wavData);
 
+    // A WAV header alone is 44 bytes: nothing was recorded.
     if (buffer.length <= 44) {
       reply(null);
       return;
@@ -1929,8 +1859,8 @@ function setupIpc() {
   });
 
   // ---------------------------------------------------------
-  // Open a link in the user's default browser. Only https links are
-  // accepted, so the renderer can't open arbitrary local paths.
+  // Open a link in the user's default browser. Only https links are accepted,
+  // so the renderer can't open arbitrary local paths.
   // ---------------------------------------------------------
 
   ipcMain.on("voca:open-external", (_event, url) => {
@@ -1940,8 +1870,8 @@ function setupIpc() {
   });
 
   // ---------------------------------------------------------
-  // Copy text from the Note Taker window. Uses Electron's clipboard in the
-  // main process, so it works without browser clipboard permission.
+  // Copy text from the Note Taker window. Uses Electron's clipboard in the main
+  // process, so it works without browser clipboard permission.
   // ---------------------------------------------------------
 
   ipcMain.handle("copy-text", (_event, text) => {
@@ -1957,22 +1887,13 @@ function setupIpc() {
 }
 
 // ---------------------------------------------------------------------------
-// NEW: Write the transcript into whatever input is currently focused
-// (browser, Word, Notepad, VS Code...). The notch window is created with
-// focusable:false, so focus never leaves the user's app — we just put the
-// text on the clipboard and simulate Ctrl+V / Cmd+V. Clipboard paste is
-// used instead of simulated key-by-key typing because it is instant and
-// handles Persian / Unicode / emoji correctly.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// NEW: spoken emoji. Say "emoji" + a name from the list below and the
-// transcript gets the emoji instead:
+// Spoken emoji. Say "emoji" + a name from the list below and the transcript
+// gets the emoji instead:
 //     "hello, emoji heart"  ->  "hello, ❤️"
 //     "سلام ایموجی قلب"      ->  "سلام ❤️"
 // Names are matched case-insensitively and the longest name wins, so
-// "emoji broken heart" gives 💔 and not ❤️. To add your own, just add a
-// line:  "your name": "😀",
+// "emoji broken heart" gives 💔 and not ❤️. To add your own, add a line:
+//     "your name": "😀",
 // ---------------------------------------------------------------------------
 
 const EMOJI_LIST = {
@@ -2508,7 +2429,7 @@ const EMOJI_LIST = {
 // "ایموجی" / "اموجی") + optional filler + a name from the list.
 // Whisper adds its own punctuation, so commas / periods around the name are
 // tolerated and a trailing "." or "," is swallowed with the emoji.
-// Unicode-aware boundaries are used instead of \\b so Persian names work too.
+// Unicode-aware boundaries are used instead of \b so Persian names work too.
 const EMOJI_REGEX = (() => {
   const names = Object.keys(EMOJI_LIST)
     .sort((a, b) => b.length - a.length)
@@ -2528,9 +2449,9 @@ const EMOJI_REGEX = (() => {
 
 // Whisper writes non-speech annotations instead of words: sound notes in
 // brackets, parentheses or asterisks ([music], (upbeat music), *clicking*,
-// (door creaks), [BLANK_AUDIO]), special tokens (<|nocaptions|>) and music
-// symbols (♪). None of that was said by the user, so all of it is removed
-// before anything is shown, saved, or typed.
+// [BLANK_AUDIO]), special tokens (<|nocaptions|>) and music symbols (♪).
+// None of that was said by the user, so it is removed before anything is shown,
+// saved, or typed.
 function stripNonSpeech(text) {
   return text
     .replace(/<\|[^|>]*\|>/g, " ")
@@ -2545,20 +2466,22 @@ function stripNonSpeech(text) {
 function applyEmojiCommands(text) {
   return text.replace(EMOJI_REGEX, (match, name) => {
     const key = name.toLowerCase().replace(/[\s-]+/g, " ");
-
     return EMOJI_LIST[key] || match;
   });
 }
 
-// NEW: true while Voca itself is injecting keystrokes (paste / menu mask).
-// The global hook below ignores those synthetic events, otherwise a
-// trigger such as Ctrl would "press itself" and start a recording.
+// ---------------------------------------------------------------------------
+// Global keyboard hook
+// ---------------------------------------------------------------------------
+
+// True while Voca itself is injecting keystrokes (paste / menu mask). The hook
+// ignores those synthetic events, otherwise a trigger such as Ctrl would
+// "press itself" and start a recording.
 let isInjecting = false;
 
-// NEW (Windows): tapping Alt (or Win) alone and releasing it makes Windows
-// activate the target app's menu bar (or the Start menu). By the time
-// whisper finishes, that menu mode would swallow our Ctrl+V. Tapping Ctrl
-// while the trigger is held "uses up" the key press so the menu never opens.
+// Windows: tapping Alt (or Win) alone makes Windows activate the target app's
+// menu bar (or the Start menu). Tapping Ctrl while the trigger is held "uses up"
+// the key press so the menu never opens.
 function maskMenuActivation() {
   if (process.platform !== "win32") return;
   if (typeof uIOhook.keyTap !== "function") return;
@@ -2585,8 +2508,7 @@ function maskMenuActivation() {
   }, 120);
 }
 
-// NEW: put the user's original clipboard back. Never throws — a failed
-// restore must not become an uncaught exception.
+// Puts the user's original clipboard back. Never throws.
 function restoreClipboard(text, image) {
   try {
     if (typeof text === "string" && text) {
@@ -2601,24 +2523,26 @@ function restoreClipboard(text, image) {
   }
 }
 
+// Writes the transcript into whatever input is focused (browser, Word, Notepad,
+// VS Code...). The notch window is focusable:false, so focus never leaves the
+// user's app. The text goes on the clipboard and Ctrl+V / Cmd+V is simulated.
+// Clipboard paste is used instead of key-by-key typing because it is instant
+// and handles Persian / Unicode / emoji correctly.
 function typeIntoActiveApp(text) {
   // Whisper prints markers like [BLANK_AUDIO] when it hears nothing.
   let cleaned = text.replace(/\[[A-Z_ ]+\]/g, "");
 
   // Dictation stays on one line.
-  cleaned = cleaned.replace(/\s*\n\s*/g, " ");
-
-  cleaned = cleaned.trim();
+  cleaned = cleaned.replace(/\s*\n\s*/g, " ").trim();
 
   if (!cleaned) return;
 
   // Trailing space so two dictations in a row don't glue together.
   const toPaste = cleaned + " ";
 
-  // NEW: safe snapshot of the user's clipboard. readText() is not
-  // guaranteed to hand back a plain string (that caused the
-  // "Error processing argument at index 0" crash when restoring), so
-  // validate it, and keep an image if the clipboard held one instead.
+  // Safe snapshot of the user's clipboard. readText() is not guaranteed to
+  // return a plain string, so validate it, and keep an image if the clipboard
+  // held one instead.
   let previousClipboard = "";
   let previousImage = null;
 
@@ -2629,9 +2553,7 @@ function typeIntoActiveApp(text) {
     console.error("[Voca] Could not read clipboard text:", err);
   }
 
-  // Keeping an image is optional. Some Electron builds have no
-  // clipboard.readImage in the main process, so check for it and never let
-  // it block the paste.
+  // Keeping an image is optional and must never block the paste.
   if (!previousClipboard && typeof clipboard.readImage === "function") {
     try {
       const img = clipboard.readImage();
@@ -2643,10 +2565,9 @@ function typeIntoActiveApp(text) {
 
   clipboard.writeText(toPaste);
 
-  // NEW (preferred): send Ctrl+V / Cmd+V with uiohook-napi itself. It is
-  // instant (no PowerShell / osascript / xdotool process to start) and
-  // needs no extra dependency. The spawn() code below is kept as a
-  // fallback for older uiohook-napi versions that have no keyTap().
+  // Preferred: send Ctrl+V / Cmd+V with uiohook-napi itself. It is instant and
+  // needs no extra process. The spawn() code below is a fallback for older
+  // uiohook-napi versions that have no keyTap().
   if (typeof uIOhook.keyTap === "function") {
     const pasteModifier =
       process.platform === "darwin" ? UiohookKey.Meta : UiohookKey.Ctrl;
@@ -2691,14 +2612,13 @@ function typeIntoActiveApp(text) {
         { windowsHide: true }
       );
     } else if (process.platform === "darwin") {
-      // Needs Accessibility permission for the app (System Settings →
-      // Privacy & Security → Accessibility).
+      // Needs Accessibility permission (System Settings > Privacy & Security).
       pasteProc = spawn("osascript", [
         "-e",
         'tell application "System Events" to keystroke "v" using command down',
       ]);
     } else {
-      // Linux (X11): requires `xdotool` to be installed.
+      // Linux (X11): requires `xdotool`.
       pasteProc = spawn("xdotool", ["key", "ctrl+v"]);
     }
   } catch (err) {
@@ -2711,8 +2631,7 @@ function typeIntoActiveApp(text) {
   });
 
   pasteProc.on("close", () => {
-    // Give the target app a moment to read the clipboard, then put the
-    // user's original clipboard content back.
+    // Give the target app a moment to read the clipboard, then restore it.
     setTimeout(() => {
       restoreClipboard(previousClipboard, previousImage);
     }, 300);
@@ -2720,16 +2639,16 @@ function typeIntoActiveApp(text) {
 }
 
 // ---------------------------------------------------------------------------
-// Whisper transcription (transcription only — no recording here)
+// Whisper transcription (transcription only, no recording here)
 // ---------------------------------------------------------------------------
 
 function transcribeAudio(wavPath) {
   runWhisper(wavPath, getActiveLanguage());
 }
 
-// onResult (optional): when given, the text goes only to that callback —
-// nothing is sent to the notch, pasted or saved to history. Used by the
-// Meeting page. It is called exactly once, with null if Whisper failed.
+// onResult (optional): when given, the text goes only to that callback. Nothing
+// is sent to the notch, pasted or saved to history. Used by the Meeting page.
+// It is called exactly once, with null if Whisper failed.
 function runWhisper(wavPath, lang, onResult) {
   const startedAt = Date.now();
   let reported = false;
@@ -2755,25 +2674,20 @@ function runWhisper(wavPath, lang, onResult) {
   let proc;
 
   try {
-    proc = spawn(WHISPER_BIN_PATH, args);
+    proc = spawn(WHISPER_BIN, args);
   } catch (err) {
     console.error("[Voca] Failed to spawn whisper binary:", err);
-    console.error("[Voca] Check WHISPER_BIN_PATH in main.js:", WHISPER_BIN_PATH);
+    console.error("[Voca] Check the whisper.cpp binary path:", WHISPER_BIN);
     fs.unlink(wavPath, () => {});
     report(null);
     return;
   }
 
-  // Small/base models can take well over a minute on CPU, especially on
-  // the first run. Log a heartbeat every 5s so it's obvious the process
-  // is still alive and working rather than frozen.
+  // Small/base models can take over a minute on CPU. Log a heartbeat every 5s
+  // so it's clear the process is still working rather than frozen.
   const heartbeat = setInterval(() => {
-    console.log(
-      `[Voca] ...still transcribing (${(
-        (Date.now() - startedAt) /
-        1000
-      ).toFixed(1)}s elapsed)`
-    );
+    const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+    console.log(`[Voca] ...still transcribing (${elapsed}s elapsed)`);
   }, 5000);
 
   let output = "";
@@ -2801,7 +2715,6 @@ function runWhisper(wavPath, lang, onResult) {
     }
 
     const rawText = stripNonSpeech(output.trim());
-    console.log(rawText)
 
     if (onResult) {
       console.log(`[Voca] Meeting transcript (${elapsed}s):`, rawText);
@@ -2809,8 +2722,8 @@ function runWhisper(wavPath, lang, onResult) {
       return;
     }
 
-    // Turn spoken "emoji heart" into ❤️ before showing / pasting it.
-    let text = applyEmojiCommands(rawText);
+    // Turn spoken "emoji heart" into an emoji before showing or pasting it.
+    const text = applyEmojiCommands(rawText);
 
     if (text !== rawText) {
       console.log("[Voca] Raw transcript (before emoji):", rawText);
@@ -2823,11 +2736,9 @@ function runWhisper(wavPath, lang, onResult) {
     }
 
     if (text) {
-      // Search commands open a browser or show a Wikipedia card. They must
-      // not be pasted into the focused input or saved as dictation.
-      const isSearchCommand = /^search (google|bing|wikipedia) for /i.test(
-        text.trim()
-      );
+      // Search commands open a browser or show a Wikipedia card. They must not
+      // be pasted into the focused input or saved as dictation.
+      const isSearchCommand = /^search (google|bing|wikipedia) for /i.test(text);
 
       if (!isSearchCommand) {
         addToHistory(text);
@@ -2839,18 +2750,10 @@ function runWhisper(wavPath, lang, onResult) {
   proc.on("error", (err) => {
     clearInterval(heartbeat);
     console.error("[Voca] Whisper process error:", err);
+    console.error("[Voca] Check the whisper.cpp binary path:", WHISPER_BIN);
     report(null);
-    console.error("[Voca] Check WHISPER_BIN_PATH in main.js:", WHISPER_BIN_PATH);
   });
 }
-
-// ---------------------------------------------------------------------------
-// Global keyboard hook
-// ---------------------------------------------------------------------------
-
-let altHoldTimer = null;
-let keyIsDown = false;
-let languageSwitchHeld = false;
 
 function setupKeyboard() {
   // ---------------------------------------------------------
@@ -2858,75 +2761,63 @@ function setupKeyboard() {
   // ---------------------------------------------------------
 
   uIOhook.on("keydown", (event) => {
-    // NEW: ignore keys that Voca injected itself
+    // Ignore keys that Voca injected itself.
     if (isInjecting) return;
 
     keyEventsReceived = true;
 
-    // -----------------------------------------------------
-    // SETUP KEY CAPTURE MODE
-    // -----------------------------------------------------
-
-    // NEW: remember which keys are physically held (needed for combos)
+    // Remember which keys are physically held (needed for combos).
     pressedKeys.add(event.keycode);
 
+    // -----------------------------------------------------
+    // Setup key capture mode
+    // -----------------------------------------------------
+
     if (keyCaptureActive) {
-      // NEW: collect every key held during capture. The result is sent
-      // on key RELEASE (see keyup below) so a combo like Alt + Shift
-      // can be detected as one trigger.
+      // Collect every key held during capture. The result is sent on key
+      // RELEASE (see keyup below) so a combo like Alt + Shift is one trigger.
       if (!captureKeys.includes(event.keycode)) {
         captureKeys.push(event.keycode);
       }
-
       return;
     }
 
     // -----------------------------------------------------
-    // LANGUAGE SWITCH HOTKEY (Ctrl + Shift + L)
+    // Language switch hotkey (Ctrl + Shift + L)
     // -----------------------------------------------------
 
     if (
       event.keycode === LANGUAGE_SWITCH_KEY &&
-      (pressedKeys.has(UiohookKey.Ctrl) ||
-        pressedKeys.has(UiohookKey.CtrlRight)) &&
-      (pressedKeys.has(UiohookKey.Shift) ||
-        pressedKeys.has(UiohookKey.ShiftRight))
+      (pressedKeys.has(UiohookKey.Ctrl) || pressedKeys.has(UiohookKey.CtrlRight)) &&
+      (pressedKeys.has(UiohookKey.Shift) || pressedKeys.has(UiohookKey.ShiftRight))
     ) {
       if (!languageSwitchHeld) {
         languageSwitchHeld = true;
         switchLanguage();
       }
-
       return;
     }
 
     // -----------------------------------------------------
-    // NORMAL VOCAL TRIGGER
+    // Normal trigger
     // -----------------------------------------------------
 
-    if (!activeKeyCodes.includes(event.keycode)) {
-      return;
-    }
+    if (!activeKeyCodes.includes(event.keycode)) return;
 
-    // Ignore repeated keydown events
-    if (keyIsDown) {
-      return;
-    }
+    // Ignore repeated keydown events.
+    if (keyIsDown) return;
 
-    // NEW: for a combo (e.g. Alt + Shift) wait until every key is held
-    if (!isTriggerHeld()) {
-      return;
-    }
+    // For a combo (e.g. Alt + Shift) wait until every key is held.
+    if (!isTriggerHeld()) return;
 
     keyIsDown = true;
 
     altHoldTimer = setTimeout(() => {
       if (keyIsDown && notchWin && !notchWin.isDestroyed()) {
-        // NEW: stop Alt / Win from opening the target app's menu
+        // Stop Alt / Win from opening the target app's menu.
         maskMenuActivation();
 
-        // Renderer listens for this and starts capturing
-        // mic audio via getUserMedia.
+        // Renderer listens for this and starts capturing mic audio.
         notchWin.webContents.send("alt-state", true);
       }
     }, 100);
@@ -2937,42 +2828,33 @@ function setupKeyboard() {
   // ---------------------------------------------------------
 
   uIOhook.on("keyup", (event) => {
-    // NEW: ignore keys that Voca injected itself
     if (isInjecting) return;
 
-    // NEW: forget the released key
+    // Forget the released key.
     pressedKeys.delete(event.keycode);
 
     if (event.keycode === LANGUAGE_SWITCH_KEY) {
       languageSwitchHeld = false;
     }
 
-    // NEW: finish key capture (single key or combo) on release
+    // Finish key capture (single key or combo) on release.
     if (keyCaptureActive && keyCaptureWindow && captureKeys.length > 0) {
       const keyId = captureKeys.map((code) => `keycode:${code}`).join("+");
       const label = captureKeys.map(getKeyLabel).join(" + ");
 
-      keyCaptureWindow.send("key-detected", {
-        id: keyId,
-        label: label,
-      });
+      keyCaptureWindow.send("key-detected", { id: keyId, label });
 
-      // Only detect one key / combo
+      // Only detect one key / combo.
       captureKeys = [];
       keyCaptureActive = false;
 
       return;
     }
 
-    if (!activeKeyCodes.includes(event.keycode)) {
-      return;
-    }
+    if (!activeKeyCodes.includes(event.keycode)) return;
 
-    // NEW: only react if the trigger (single key or the full combo)
-    // was actually active
-    if (!keyIsDown) {
-      return;
-    }
+    // Only react if the trigger was actually active.
+    if (!keyIsDown) return;
 
     keyIsDown = false;
 
@@ -2982,8 +2864,7 @@ function setupKeyboard() {
     }
 
     if (notchWin && !notchWin.isDestroyed()) {
-      // Renderer listens for this, stops capturing, encodes
-      // the WAV and sends it back via "audio-recorded".
+      // Renderer stops capturing, encodes the WAV and sends it back.
       notchWin.webContents.send("alt-state", false);
     }
   });
@@ -2992,6 +2873,10 @@ function setupKeyboard() {
 
   console.log("[Voca] Global keyboard hook started");
 }
+
+let altHoldTimer = null;
+let keyIsDown = false;
+let languageSwitchHeld = false;
 
 // ---------------------------------------------------------------------------
 // App lifecycle
@@ -3006,20 +2891,15 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.whenReady().then(async () => {
-  // Start Voca automatically when the user signs in to Windows
+  // Start Voca automatically when the user signs in to Windows.
   if (process.platform === "win32" && app.isPackaged) {
-    app.setLoginItemSettings({
-      openAtLogin: true,
-      openAsHidden: false,
-    });
+    app.setLoginItemSettings({ openAtLogin: true, openAsHidden: false });
   }
 
-  // Auto-grant mic access to our own windows
-  session.defaultSession.setPermissionRequestHandler(
-    (_webContents, permission, callback) => {
-      callback(permission === "media");
-    }
-  );
+  // Auto-grant mic access to our own windows only.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(permission === "media");
+  });
 
   try {
     await startVocaServer();
@@ -3029,6 +2909,8 @@ app.whenReady().then(async () => {
     createTray();
 
     if (config.setupComplete) {
+      checkLocalAiModel();
+
       // Not awaited: the model loads in the background.
       if (config.localAiEnabled !== false) startLlamaServer();
 
@@ -3042,6 +2924,7 @@ app.whenReady().then(async () => {
     app.quit();
   }
 });
+
 app.on("will-quit", () => {
   uIOhook.stop();
   cancelLlamaDownload();
@@ -3054,7 +2937,6 @@ app.on("will-quit", () => {
 });
 
 app.on("window-all-closed", (event) => {
-  if (config.setupComplete) {
-    event.preventDefault();
-  }
+  // Keep Voca running in the tray while setup is complete.
+  if (config.setupComplete) event.preventDefault();
 });

@@ -19,6 +19,13 @@ import {
   type Step,
 } from "./setup.types";
 
+// The local AI methods aren't in the window.voca type declaration yet, so
+// they're reached through this loosely typed handle. Once you add them to
+// your d.ts, replace `localAiApi()` with `window.voca`.
+function localAiApi(): any {
+  return (window as any).voca;
+}
+
 /**
  * All state, effects and side effects (window.voca calls, localStorage)
  * for the setup flow. The UI only reads what this returns.
@@ -32,8 +39,7 @@ export function useSetup() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const [permissionStatus, setPermissionStatus] =
-    useState<any>(null);
+  const [permissionStatus, setPermissionStatus] = useState<any>(null);
   const [requestingMic, setRequestingMic] = useState(false);
   const [justGranted, setJustGranted] = useState(false);
   const prevPermissionsRef = useRef<any>(null);
@@ -44,6 +50,11 @@ export function useSetup() {
 
   const [design, setDesign] = useState<DesignId>(DEFAULT_DESIGN);
   const [font, setFont] = useState<FontId>(DEFAULT_FONT);
+
+  const [aiInstalled, setAiInstalled] = useState(false);
+  const [aiDownloading, setAiDownloading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const aiCancelledRef = useRef(false);
 
   const [testText, setTestText] = useState("");
   const testInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -104,6 +115,31 @@ export function useSetup() {
     }
 
     loadConfig();
+  }, []);
+
+  // ---- Local AI: check if the model is already installed ------------------
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function checkLocalAi() {
+      try {
+        // Expected to resolve to something like { installed: boolean }
+        const status = await localAiApi()?.getLocalAiStatus?.();
+
+        if (!cancelled && status?.installed) {
+          setAiInstalled(true);
+        }
+      } catch (error) {
+        console.error("Failed to read local AI status:", error);
+      }
+    }
+
+    checkLocalAi();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // ---- Poll permission status while on the permissions step ---------------
@@ -278,6 +314,41 @@ export function useSetup() {
     }
   }
 
+  // Downloads the local AI model. The step lets people continue while this
+  // runs, so the promise just keeps going in the background.
+  async function handleDownloadLocalAi() {
+    if (aiDownloading || aiInstalled) return;
+
+    aiCancelledRef.current = false;
+    setAiError(null);
+    setAiDownloading(true);
+
+    try {
+      const result = await localAiApi()?.downloadLocalAiModel?.();
+
+      if (aiCancelledRef.current) return;
+
+      if (result && result.ok === false) {
+        throw new Error(result.error || "Download failed");
+      }
+
+      setAiInstalled(true);
+    } catch (error) {
+      if (!aiCancelledRef.current) {
+        console.error("Failed to download local AI model:", error);
+        setAiError("Couldn't download the model. You can try again later from Note Taker.");
+      }
+    } finally {
+      setAiDownloading(false);
+    }
+  }
+
+  function handleCancelLocalAi() {
+    aiCancelledRef.current = true;
+    localAiApi()?.cancelLocalAiDownload?.();
+    setAiDownloading(false);
+  }
+
   async function handleFinishSetup() {
     if (saving) return;
 
@@ -379,6 +450,14 @@ export function useSetup() {
     font: {
       selected: font,
       choose: chooseFont,
+    },
+
+    localAi: {
+      installed: aiInstalled,
+      downloading: aiDownloading,
+      error: aiError,
+      download: handleDownloadLocalAi,
+      cancel: handleCancelLocalAi,
     },
 
     test: {

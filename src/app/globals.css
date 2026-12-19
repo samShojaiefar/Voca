@@ -27,10 +27,12 @@ html :focus-visible {
   white-space: nowrap;
   border: 0;
 }
-
+h1,h2.h3,h4.h5{
+  user-select: none;
+}
 * {
+  outline:none !important;
   box-sizing: border-box;
-  user-select: none !important;
 }
 @theme inline {
   --font-sans: var(--font-geist-sans);

@@ -16,7 +16,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-bottom: 20px;
 }
 
@@ -61,8 +62,9 @@
   background: transparent;
   color: #171717;
   font: inherit;
-  font-size: 20px;
+  font-size: clamp(17px, 4.5vw, 20px);
   font-weight: 600;
+  min-width: 0;
 }
 
 .notetaker-title::placeholder {
@@ -76,7 +78,8 @@
 .notetaker-editor {
   display: block;
   width: 100%;
-  min-height: 260px;
+  min-height: clamp(200px, 38vh, 320px);
+  max-width: 100%;
   resize: vertical;
 
   padding: 15px;
@@ -525,31 +528,126 @@
 
 /* =================================
    RESPONSIVE
+   Breakpoints: 900 tablet, 600 phone, 380 small phone
 ================================= */
 
-@media (max-width: 600px) {
-  .notetaker-actions {
-    flex-direction: column;
+/* Never let long words, URLs or transcripts push the page sideways */
+.notetaker-title,
+.notetaker-editor,
+.notetaker-answer-question,
+.notetaker-suggestion-text,
+.notetaker-note-open strong {
+  overflow-wrap: anywhere;
+}
+
+.notetaker-suggestion {
+  min-width: 0;
+}
+
+/* Comfortable touch targets on touch screens */
+@media (pointer: coarse) {
+  .notetaker-select,
+  .notetaker-chip,
+  .notetaker-tool-btn,
+  .notetaker-ask-input {
+    min-height: 44px;
   }
 
-  .notetaker-actions button {
-    width: 100%;
+  .notetaker-delete-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* TABLET */
+@media (max-width: 900px) {
+  .notetaker-suggestion {
+    padding: 15px;
+  }
+}
+
+/* PHONE */
+@media (max-width: 600px) {
+  .notetaker-section-header {
+    margin-bottom: 16px;
+  }
+
+  /* 16px stops iOS Safari from zooming in when a field is focused */
+  .notetaker-title,
+  .notetaker-editor,
+  .notetaker-ask-input,
+  .notetaker-select {
+    font-size: 16px;
+  }
+
+  .notetaker-editor {
+    padding: 13px;
+    line-height: 1.7;
   }
 
   .notetaker-toolbar {
-    align-items: flex-start;
+    align-items: stretch;
     flex-direction: column;
+    gap: 10px;
   }
 
   .notetaker-select {
     width: 100%;
   }
 
+  /* Buttons: two per row, an odd last one takes the full row */
+  .notetaker-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .notetaker-actions button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .notetaker-actions button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .notetaker-ask-row {
+    flex-direction: column;
+  }
+
+  .notetaker-ask-row button {
+    width: 100%;
+  }
+
+  .notetaker-ask-chips {
+    flex-wrap: nowrap;
+    margin-inline: -4px;
+    padding: 0 4px 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .notetaker-ask-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .notetaker-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   .notetaker-saved-note {
     align-items: flex-start;
+    padding: 11px;
+  }
+
+  .notetaker-footer {
+    margin-top: 18px;
   }
 }
 
+/* Result heading + copy/export buttons */
 @media (max-width: 480px) {
   .notetaker-result-heading {
     align-items: flex-start;
@@ -562,5 +660,35 @@
 
   .notetaker-tool-btn {
     flex: 1;
+  }
+}
+
+/* SMALL PHONE: single column buttons */
+@media (max-width: 380px) {
+  .notetaker-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .notetaker-suggestion {
+    padding: 13px;
+  }
+}
+
+/* Short landscape phones: keep the editor from filling the screen */
+@media (max-height: 500px) and (orientation: landscape) {
+  .notetaker-editor {
+    min-height: 160px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notetaker-record-btn[data-recording="true"] svg {
+    animation: none;
+  }
+
+  .notetaker-chip,
+  .notetaker-tool-btn,
+  .notetaker-delete-btn {
+    transition: none;
   }
 }

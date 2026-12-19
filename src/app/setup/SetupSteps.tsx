@@ -957,3 +957,86 @@ export function DoneStep({
     </>
   );
 }
+
+export function LocalAiStep({
+  localAi,
+  onBack,
+  onNext,
+}: {
+  localAi: SetupState["localAi"];
+  onBack: () => void;
+  onNext: () => void;
+}) {
+  const { installed, downloading, error, download, cancel } = localAi;
+
+  const primaryLabel = installed
+    ? "Continue →"
+    : downloading
+      ? "Continue while downloading →"
+      : "Skip for now";
+
+  return (
+    <>
+      <h1 className="setup-title">Note Taker AI</h1>
+
+      <p className="setup-subtitle">
+        An optional AI model that runs entirely on your computer.
+        It can summarize transcripts, create task lists, and answer
+        questions about your notes.
+
+        <br />
+        <br />
+
+        Approximately 650 MB. Nothing leaves your device.
+      </p>
+
+      <div className="ai-card">
+        {installed ? (
+          <p className="ai-status is-ok">
+            <CheckIcon />
+            AI model installed
+          </p>
+        ) : downloading ? (
+          <>
+            <p className="ai-status">
+              Downloading AI model...
+            </p>
+
+            <button
+              type="button"
+              className="text-btn"
+              onClick={cancel}
+            >
+              Cancel download
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="ai-download"
+            onClick={download}
+          >
+            Download model
+          </button>
+        )}
+
+        {error && (
+          <p className="step-note" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+
+      <p className="step-note">
+        You can download the model later from Note Taker.
+      </p>
+
+      <StepActions
+        onBack={onBack}
+        onNext={onNext}
+        nextLabel={primaryLabel}
+        backDisabled={downloading}
+      />
+    </>
+  );
+}
