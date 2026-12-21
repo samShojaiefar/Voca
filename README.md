@@ -16,7 +16,7 @@ Voca uses local speech recognition and AI models, keeping its core processing on
 
 ## Features
 
-### Voice Dictation
+### 🎙️ Voice Dictation
 
 - **Global push-to-talk** — Start dictating from almost anywhere using a configurable keyboard shortcut.
 - **Automatic text insertion** — Send recognized text to your active application.
@@ -27,7 +27,7 @@ Voca uses local speech recognition and AI models, keeping its core processing on
 - **Dictation history** — Review, copy, and clear recent transcriptions.
 - **Markdown history** — Optionally save your dictations as daily Markdown files.
 
-### Local Speech Recognition
+### 🧠 Local Speech Recognition
 
 Voca uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) to transcribe audio locally.
 
@@ -43,7 +43,7 @@ Available Whisper models:
 
 Models are kept separate from the application installer where applicable, so you don't have to download every optional model upfront.
 
-### Note Taker
+### 📝 Note Taker
 
 Turn longer recordings into useful, searchable notes.
 
@@ -59,7 +59,7 @@ Turn longer recordings into useful, searchable notes.
 
 Note Taker's AI features use **Qwen3-0.6B-Q8_0**, running locally through `llama.cpp`. The model is downloaded separately when needed.
 
-### Personalization
+### 🎨 Personalization
 
 - Choose between Notch and Island interface designs.
 - Switch between Pixel and Serif fonts.

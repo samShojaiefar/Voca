@@ -1,6 +1,3 @@
-// Downloads the Persian (Nava) whisper model on demand, separately from the app.
-// The model is saved in the user data folder, so the install folder is never
-// written to and the file survives app updates.
 
 const { app } = require("electron");
 const path = require("path");
