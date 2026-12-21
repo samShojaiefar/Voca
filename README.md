@@ -3,295 +3,260 @@
 <p align="center">
   <strong>Your voice. Your words. Your device.</strong>
   <br />
-  A local-first desktop app for voice dictation, live transcription, and AI-powered notes.
+  A local-first desktop app for voice dictation, live transcription, and AI-assisted notes.
 </p>
 
 <p align="center">
-  <a href="https://github.com/samShojaiefar/Voca/releases">Download</a>
+  <a href="https://github.com/samShojaiefar/Voca/releases">Download Voca</a>
   ·
-  <a href="https://github.com/samShojaiefar/Voca/issues">Report a bug</a>
+  <a href="https://github.com/samShojaiefar/Voca/issues">Report an issue</a>
   ·
-  <a href="https://github.com/samShojaiefar/Voca">Source code</a>
+  <a href="https://github.com/samShojaiefar/Voca">Repository</a>
 </p>
 
 ---
 
-## What is Voca?
+## Overview
 
-Voca is a Windows desktop application that turns your voice into text and helps you work with that text afterward.
+Voca is a desktop voice workspace built with Electron, Next.js, and local AI runtimes.
 
-It combines a global push-to-talk workflow with locally running speech-recognition models. Hold a keyboard shortcut, speak naturally, and Voca transcribes your audio on your computer. The result can be inserted into your active workflow and shown in Voca's compact notch-style interface.
+Use a keyboard shortcut to dictate into the app you're already working in, or open Note Taker to record longer sessions and turn the transcript into useful notes. Speech recognition and note-assistance models run on your computer; model downloads are separate from the application installer.
 
-Voca also includes a Note Taker with live transcription and a local language model for cleaning up notes, creating summaries, extracting action items, and asking questions about your notes.
-
-**Local-first by design:** Voca does not require a cloud speech-to-text API or a hosted LLM API for its core transcription and note-assistance workflows. Model files can be downloaded when needed; after the required files are installed, supported features can work offline.
+**Voca is designed for local processing.** It does not depend on a hosted speech-to-text API or a hosted LLM API for its core dictation and Note Taker AI features. An internet connection is needed when downloading the application or optional model files.
 
 ## Features
 
 ### Voice dictation
 
-- **Global push-to-talk:** Use a configurable keyboard shortcut to start and stop dictation without switching to the Voca window.
-- **Text insertion:** Transcribed speech can be sent to the active application.
-- **Compact live interface:** See recording and transcription feedback in Voca's notch-style overlay.
-- **Dictation history:** Review recent transcriptions, copy individual entries, or clear the history.
-- **Optional Markdown history files:** Save dictations as daily Markdown files in your Documents folder.
-- **Language switching:** Configure a primary and secondary dictation language and switch between them with `Ctrl + Shift + L`.
+- **Global keyboard shortcut** — Start and stop dictation without switching windows.
+- **Text insertion** — Send the transcription to the currently active application.
+- **Notch and Island interface** — See recording and transcription feedback in a compact desktop overlay.
+- **Configurable languages** — Use automatic language detection or choose a primary language and an optional secondary language.
+- **Quick language switching** — When two languages are configured, switch between them with `Ctrl + Shift + L`.
+- **Sticky recording mode** — Toggle recording with the configured trigger instead of holding it.
+- **Dictation history** — Review, copy, and clear recent transcriptions.
+- **Optional Markdown archive** — Save dictations into daily Markdown files under `Documents/Voca`.
+- **Spoken emoji** — Say supported emoji names while dictating to insert the matching emoji.
 
-### Speech recognition
+### Local speech recognition
 
-Voca uses local speech-recognition engines and model files rather than a cloud transcription API.
+Voca uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) for local speech recognition.
 
-- **Whisper:** Multilingual speech recognition powered by [whisper.cpp](https://github.com/ggml-org/whisper.cpp).
-- **Persian (Nava):** A separate Persian speech model that can be downloaded on demand.
-- **Model selection by language:** Voca selects the appropriate installed model for the active language.
-- **Offline transcription:** Once the required model and runtime files are available, speech recognition can run without an internet connection.
+Available Whisper model choices:
 
-The standard Whisper model currently configured by the setup flow is `ggml-base-q5_1.bin`. Persian dictation uses the separate Nava model.
+| Model | Intended use |
+| --- | --- |
+| Tiny `ggml-tiny-q5_1.bin` | Faster inference with a smaller model |
+| Base `ggml-base-q5_1.bin` | Default balance of speed and recognition quality |
+| Small `ggml-small.bin` | Larger model for users who prefer recognition quality |
+
+Persian dictation uses the separate **Nava** Persian model. Voca selects Nava automatically when Persian is the active dictation language; other languages use the selected Whisper model.
+
+The Nava model is downloaded separately and can be managed from the app. It is not required for other dictation languages.
 
 ### Note Taker
 
-The built-in Note Taker helps turn recordings and rough text into organized notes.
+Note Taker is designed for longer recordings and working with transcripts.
 
-- **Live meeting transcription:** Record from your microphone and see recognized text added to the note as transcription segments are processed.
-- **Manual and automatic language modes:** Work with English, Persian, Arabic, Spanish, French, Italian, and Japanese.
-- **Right-to-left support:** Persian and Arabic notes use RTL text direction.
-- **Save notes locally:** Create, reopen, and delete saved notes.
-- **Clean up text:** Correct recognition noise and improve readability without intentionally changing the note's meaning.
-- **Extract action items:** Find explicit tasks in a note and present them as a separate list.
-- **Summarize notes:** Create a shorter version of longer notes.
-- **Ask questions:** Ask the local model questions about the current note.
-- **Copy and export:** Copy note content or export it as a Markdown file.
+- **Live transcription** — Record from the microphone and see the transcript appear as audio segments are processed.
+- **Language selection** — Automatic detection or manual selection for English, Persian, Arabic, Spanish, French, Italian, and Japanese.
+- **RTL support** — Persian and Arabic notes use right-to-left text direction.
+- **Local notes** — Create, save, reopen, and delete notes on your device.
+- **Clean** — Improve spelling, punctuation, and readability while preserving the original meaning.
+- **Extract tasks** — Find explicitly mentioned action items without intentionally inventing assignments.
+- **Shorten** — Create a concise version of a longer note.
+- **Ask about a note** — Ask questions using the current note as context.
+- **Export and copy** — Copy note text or export it as Markdown.
 
-The Note Taker's AI tools use a local Qwen model served by `llama-server`. The model is downloaded separately from the app installer.
+Note Taker AI features use **Qwen3-0.6B-Q8_0** through a local `llama-server` process. The model is downloaded separately and is not included in the installer.
 
-### Personalization and settings
+### Personalization
 
-- Configure the dictation shortcut.
-- Choose primary and secondary dictation languages.
-- Choose between the available Notch and Island interface designs.
-- Choose the available Pixel or Serif notch font.
-- Control whether dictation history is also written to Markdown files.
-- Manage the separately downloaded Persian speech model.
+- Choose the **Notch** or **Island** design.
+- Choose the **Pixel** or **Serif** display font.
+- Configure the dictation trigger and language preferences.
+- Enable or disable Markdown history files.
+- Download, cancel, or remove optional model files.
 
-## Screenshots
+## Download
 
-<!-- Add current screenshots or a demo GIF here. -->
+Voca's current packaged release target is Windows.
 
-| Dictation | Note Taker | Setup |
-| --- | --- | --- |
-| <!-- screenshot --> | <!-- screenshot --> | <!-- screenshot --> |
-
-## Download and installation
-
-Voca is currently packaged for Windows.
-
-1. Open the [Releases page](https://github.com/samShojaiefar/Voca/releases).
+1. Visit the [GitHub Releases](https://github.com/samShojaiefar/Voca/releases) page.
 2. Download the latest Windows installer.
-3. Run the installer and open Voca.
-4. Follow the first-run setup to grant the required microphone and accessibility/input permissions.
+3. Install and launch Voca.
+4. Complete the first-run setup.
 5. Choose your shortcut, language preferences, interface design, and font.
-6. Finish setup and start dictating.
+6. Download optional models for the features and languages you plan to use.
 
 ### Model downloads
 
-Voca keeps some model files separate from the installer so users do not have to download every model before they know they need it.
-
-| Model | Used for | Download behavior |
+| Model | Feature | How it is installed |
 | --- | --- | --- |
-| Whisper `ggml-base-q5_1.bin` | Standard multilingual dictation | Included in the packaged app resources |
-| Nava Persian model | Persian dictation | Downloaded separately when requested; approximately 530 MB |
-| Qwen3-0.6B-Q8_0 | Note cleanup, summaries, task extraction, and questions | Downloaded separately from the Note Taker |
+| Whisper Tiny / Base / Small | General dictation | Whisper runtime and configured model resources are packaged with the app build |
+| Nava Persian | Persian dictation | Downloaded separately from the app |
+| Qwen3-0.6B-Q8_0 GGUF | Note Taker AI | Downloaded separately when requested in Note Taker |
 
-The first download of an optional model requires an internet connection. Voca displays download progress and supports cancellation. Downloaded models are stored in the application's user data directory and are kept separately from the installer, so they can remain available after an app update.
+Optional model downloads show their progress and can be cancelled. The Qwen model is stored in the application's user-data directory so it can remain available across app updates. Keep enough free disk space for the model you choose.
 
-Model size, available RAM, CPU performance, and language all affect inference speed and quality.
-
-## Getting started for developers
+## Development
 
 ### Requirements
 
-- Windows 10 or later (Windows is the current packaging target).
-- [Git](https://git-scm.com/).
-- [Bun](https://bun.sh/).
-- A microphone for recording and transcription tests.
-- The native runtime binaries and model files required by the features you want to test.
+- Windows is the current installer/build target.
+- [Git](https://git-scm.com/)
+- [Bun](https://bun.sh/)
+- A microphone for testing dictation and Note Taker recording.
+- The Whisper and llama.cpp runtime binaries expected by the project.
 
-Voca uses native Node/Electron modules and platform-specific binaries. Building and running the desktop app is currently focused on Windows.
+Voca includes native dependencies and platform-specific executables. The packaged desktop workflow is currently focused on Windows.
 
-### Clone the repository
+### Clone and install
 
 ```bash
 git clone https://github.com/samShojaiefar/Voca.git
 cd Voca
-```
-
-### Install dependencies
-
-```bash
 bun install
 ```
 
-### Run the development app
+### Run locally
 
 ```bash
 bun run dev
 ```
 
-The development command starts the Next.js development server and launches Electron after the local web server is ready.
+This starts the Next.js development server and launches Electron when the local server is ready.
 
-### Available scripts
+### Scripts
 
 | Command | Description |
 | --- | --- |
-| `bun run dev` | Start Next.js and Electron for development |
-| `bun run next:dev` | Start only the Next.js development server |
-| `bun run electron:dev` | Launch Electron after the local server is available |
+| `bun run dev` | Run Next.js and Electron together |
+| `bun run next:dev` | Run only the Next.js development server |
+| `bun run electron:dev` | Launch Electron after the local server is ready |
 | `bun run build` | Build the Next.js application |
 | `bun run start` | Start the Next.js production server |
 | `bun run lint` | Run ESLint |
-| `bun run dist` | Build and package the Windows application with Electron Builder |
+| `bun run dist` | Build and package the Windows application |
 
-### Build the Windows installer
+### Build the Windows app
 
 ```bash
 bun run dist
 ```
 
-Electron Builder writes packaged output to the `dist/` directory.
+Electron Builder writes the packaged output to `dist/`.
 
-The build configuration includes the Electron main/preload files, Next.js output, native dependencies, Whisper runtime binaries, and the configured model resources. The Qwen GGUF model is excluded from the packaged resources because it is downloaded separately.
+The build configuration includes the Electron application, exported frontend, native dependencies, Whisper runtime/model resources, and llama-server runtime files. The Qwen GGUF model is excluded from the installer and downloaded separately by the app.
 
-## Architecture
+## How it works
 
-Voca is made of a few cooperating parts:
+Voca is made up of several parts:
 
-1. **Next.js renderer** — The setup flow, dictation interface, settings, history, and Note Taker.
-2. **Electron main process** — Owns desktop windows, global keyboard input, IPC, local model processes, file access, and system integration.
-3. **Electron preload** — Exposes a limited `window.voca` API to the renderer for approved desktop operations.
-4. **Audio capture and processing** — Captures microphone audio, prepares audio data for transcription, and passes it to the local recognition runtime.
-5. **Speech recognition** — Whisper handles general multilingual transcription; the separately managed Nava model is used for Persian.
-6. **Local language model** — A local `llama-server` process exposes an API on the loopback interface for Note Taker AI features.
+1. **Next.js renderer** — Provides setup, dictation, settings, history, and Note Taker interfaces.
+2. **Electron main process** — Manages desktop windows, global keyboard events, IPC, local processes, configuration, and file operations.
+3. **Electron preload** — Exposes the limited `window.voca` bridge used by the renderer.
+4. **Audio capture** — The renderer captures microphone audio and prepares mono 16 kHz WAV data for transcription.
+5. **Whisper runtime** — The Electron process invokes the local whisper.cpp executable for speech recognition.
+6. **Nava model manager** — Downloads and manages the optional Persian speech model.
+7. **Local LLM runtime** — Starts `llama-server` and communicates with it through `127.0.0.1:8765` for Note Taker AI features.
 
-The local language model server listens on `127.0.0.1:8765`; it is intended for local application communication, not remote hosting.
+The local LLM server is bound to the loopback interface. It is intended for communication between Voca's own processes, not for remote access.
 
 ## Project structure
 
-The main source directories are organized as follows:
+The main parts of the repository are organized like this:
 
 ```text
 Voca/
 ├── electron/
-│   ├── main.js                 # Electron main process and desktop integration
-│   ├── preload.js              # Renderer-safe desktop API
-│   ├── nava-download.js        # Persian model download and management
-│   ├── whisper.cpp/             # Whisper runtime and model resources
-│   ├── llama/                   # Local llama-server runtime resources
+│   ├── main.js
+│   ├── preload.js
+│   ├── nava-download.js
+│   ├── whisper.cpp/
+│   ├── llama/
 │   └── icon.ico
 ├── src/
 │   ├── app/
-│   │   ├── page.tsx             # Main application entry
-│   │   ├── home/                # Dictation home, history, and model controls
-│   │   ├── setup/               # First-run setup flow
-│   │   ├── notetaker/            # Note editor and local LLM features
-│   │   ├── accessability/        # Shortcut, language, and appearance settings
-│   │   └── assets/
+│   │   ├── home/
+│   │   ├── setup/
+│   │   ├── notetaker/
+│   │   └── accessability/
 │   └── lib/
-│       ├── audio.ts              # Audio utilities
-│       └── keys.ts               # Keyboard shortcut utilities
 ├── public/
 ├── package.json
 └── README.md
 ```
 
-## Privacy and data
+## Local data and privacy
 
-Voca is designed to keep core voice and note workflows on the local machine.
+Voca's core dictation and Note Taker AI processing is designed to happen on the device.
 
-- Microphone audio is processed by local speech-recognition runtimes.
-- The Note Taker's language model runs locally through `llama-server`.
-- The local model API is bound to the loopback address `127.0.0.1`.
-- Saved notes and downloaded model files are kept on the user's computer.
-- Dictation history can optionally be saved as Markdown files in `Documents/Voca`.
-- Optional model downloads require an internet connection. Voca does not need to upload audio or note content to a cloud AI service for the described local workflows.
+- Microphone audio for dictation and Note Taker transcription is passed to local speech-recognition runtimes.
+- Note Taker AI requests are sent to the local `llama-server` process.
+- The local LLM endpoint uses `127.0.0.1`, rather than a public network host.
+- Notes and application settings are stored locally.
+- Dictation history is kept in the app and can optionally be written to Markdown files in `Documents/Voca`.
+- Model downloads require an internet connection. Audio and note content do not need to be sent to a hosted AI API for the local workflows described above.
 
-As with any desktop application, operating-system permissions and local file access are required for features such as microphone capture, keyboard shortcuts, text insertion, and saving files.
+You remain responsible for managing local files, backups, and operating-system permissions.
 
 ## Troubleshooting
 
-### Voca cannot hear the microphone
+### The microphone is not detected
 
-- Check that Windows has microphone access enabled for desktop applications.
-- Confirm that the intended microphone is selected and available.
-- Close other applications that may be exclusively using the microphone, then restart Voca.
+- Check Windows microphone privacy settings.
+- Confirm the correct input device is selected and working.
+- Close other applications that may be using the microphone, then restart Voca.
 
-### Dictation does not start with the shortcut
+### The keyboard shortcut does not work
 
-- Open Voca's settings and check the configured trigger key.
-- Complete any requested accessibility or input permissions.
-- Check whether another application or system shortcut is intercepting the same key.
+- Check the configured trigger key in Voca's settings.
+- Make sure another application is not intercepting the same shortcut.
+- On systems that request them, grant the required accessibility or input-monitoring permissions.
 
-### Persian dictation is unavailable
+### Persian transcription is unavailable
 
-Persian dictation requires the separate Nava model. Open the model section in Voca's settings and download it. Other supported dictation languages can continue to use the standard Whisper model without the Nava download.
+Persian dictation requires the separate Nava model. Open Voca's model settings and download it. Other languages can continue using the selected Whisper model.
 
-### Note Taker AI buttons are unavailable
+### Note Taker AI is unavailable
 
-The Note Taker's AI actions require the Qwen model and the local model server to be ready. Open the Note Taker, download the local AI model if it is missing, and wait for the model status to become ready.
+The Qwen model and local `llama-server` must both be available. Open Note Taker, download the model if it is missing, and wait until the local AI status reports that it is ready.
 
 ### A model download fails
 
 - Check your internet connection.
 - Retry the download.
-- Keep enough free disk space for the model.
-- Avoid deleting the application's model files while a download is in progress.
+- Check that there is enough free disk space.
+- Do not manually remove a model file while its download is running.
+
+### The packaged app cannot start a local runtime
+
+Check that the runtime files are present in the packaged `resources` directory. For local development, verify the expected Whisper and llama-server binaries exist in the paths configured by `electron/main.js`.
 
 ## Contributing
 
-Issues, suggestions, and pull requests are welcome.
+Issues, bug reports, and focused pull requests are welcome.
 
-1. Search the [issue tracker](https://github.com/samShojaiefar/Voca/issues) for an existing report or discussion.
-2. Fork the repository.
-3. Create a branch for your change.
-4. Keep pull requests focused and explain the reason for the change.
-5. Test the affected workflow on Windows before submitting.
+1. Check the [issue tracker](https://github.com/samShojaiefar/Voca/issues) before opening a duplicate report.
+2. Fork the repository and create a branch for your change.
+3. Keep changes focused and explain the motivation.
+4. Test the affected workflow, especially on Windows.
+5. Avoid committing downloaded model weights, build output, or other large generated files.
 
-Please do not include downloaded model binaries or other large generated files in pull requests unless they are specifically required.
+## Technology
 
-## Roadmap
-
-Voca is under active development. Current areas of improvement include:
-
-- Improving transcription speed and accuracy.
-- Refining Persian and multilingual dictation.
-- Improving model download and management workflows.
-- Making local AI note tools more reliable and useful.
-- Reducing application size and runtime resource usage.
-- Improving accessibility, stability, and the overall desktop experience.
-
-## Technology stack
-
-| Technology | Role |
-| --- | --- |
-| [Electron](https://www.electronjs.org/) | Windows desktop runtime |
-| [Next.js](https://nextjs.org/) | Renderer application and routing |
-| [React](https://react.dev/) | UI components |
-| [TypeScript](https://www.typescriptlang.org/) | Application and UI logic |
-| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | Local speech recognition |
-| [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) | On-device audio inference dependency |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) | Local Qwen model serving |
-| [FFmpeg](https://ffmpeg.org/) | Audio tooling |
-| [Lucide](https://lucide.dev/) | Icons |
-| [Bun](https://bun.sh/) | Package manager and development scripts |
-| [Electron Builder](https://www.electron.build/) | Windows packaging |
+- [Electron](https://www.electronjs.org/)
+- [Next.js](https://nextjs.org/)
+- [React](https://react.dev/)
+- [TypeScript](https://www.typescriptlang.org/)
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+- [llama.cpp](https://github.com/ggml-org/llama.cpp)
+- [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) (dependency)
+- [FFmpeg](https://ffmpeg.org/)
+- [Lucide](https://lucide.dev/)
+- [Bun](https://bun.sh/)
 
 ## License
 
-This repository does not currently contain a license file. Until a license is added, the project should not be assumed to be available for reuse, modification, or redistribution.
-
----
-
-<p align="center">
-  <strong>Voca — Speak naturally. Write effortlessly.</strong>
-  <br />
-  Built by <a href="https://samshojaiefar.ir/">Sam Shojaiefar</a>.
-</p>
+This repository currently has no license file. Unless a license is added, do not assume that the code may be reused, modified, or redistributed.
