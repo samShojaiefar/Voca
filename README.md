@@ -89,7 +89,7 @@ Voca currently targets Windows desktop.
 
 | Model                       | Used for          | Download                                      |
 | --------------------------- | ----------------- | --------------------------------------------- |
-| Whisper Tiny / Base / Small | Voice dictation   | Included according to the build configuration |
+| Whisper Base                | Voice dictation   | Included according to the build configuration |
 | Nava Persian                | Persian dictation | Separately downloadable                       |
 | Qwen3-0.6B-Q8_0             | Note Taker AI     | Separately downloadable                       |
 
