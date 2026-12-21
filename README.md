@@ -31,9 +31,7 @@ Available Whisper models:
 
 | Model | Description                                           |
 | ----- | ----------------------------------------------------- |
-| Tiny  | Lightweight and faster transcription                  |
 | Base  | Default balance between speed and accuracy            |
-| Small | Larger model for users who prefer recognition quality |
 
 **Persian support:** Voca includes a separate Nava Persian speech model. It is downloaded independently and selected automatically when Persian is the active dictation language.
 
