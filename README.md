@@ -1,9 +1,5 @@
 # Voca
 
-\<p align="center">   \<strong>Your voice. Your words. Your device.\</strong>   \<br />   A local-first desktop app for voice dictation, live transcription, and AI-powered notes. \</p>
-
-\<p align="center">   \<a href="[https://github.com/samShojaiefar/Voca/releases](https://github.com/samShojaiefar/Voca/releases)">Download\</a> ·   \<a href="[https://github.com/samShojaiefar/Voca/issues](https://github.com/samShojaiefar/Voca/issues)">Report a bug\</a> ·   \<a href="[https://github.com/samShojaiefar/Voca](https://github.com/samShojaiefar/Voca)">GitHub Repository\</a> \</p>
-
 ---
 
 ## What is Voca?
@@ -27,7 +23,7 @@ Voca uses local speech recognition and AI models, keeping its core processing on
 - **Dictation history** — Review, copy, and clear recent transcriptions.
 - **Markdown history** — Optionally save your dictations as daily Markdown files.
 
-### 🧠 Local Speech Recognition
+### Local Speech Recognition
 
 Voca uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) to transcribe audio locally.
 
@@ -43,7 +39,7 @@ Available Whisper models:
 
 Models are kept separate from the application installer where applicable, so you don't have to download every optional model upfront.
 
-### 📝 Note Taker
+### Note Taker
 
 Turn longer recordings into useful, searchable notes.
 
@@ -59,7 +55,7 @@ Turn longer recordings into useful, searchable notes.
 
 Note Taker's AI features use **Qwen3-0.6B-Q8_0**, running locally through `llama.cpp`. The model is downloaded separately when needed.
 
-### 🎨 Personalization
+### Personalization
 
 - Choose between Notch and Island interface designs.
 - Switch between Pixel and Serif fonts.
