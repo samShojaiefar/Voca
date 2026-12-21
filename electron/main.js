@@ -20,6 +20,8 @@ const os = require("os");
 const { randomUUID } = require("crypto");
 const { spawn } = require("child_process");
 const { uIOhook, UiohookKey } = require("uiohook-napi");
+const navaModel = require("./nava-download");
+
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -28,6 +30,7 @@ const { uIOhook, UiohookKey } = require("uiohook-napi");
 const exeName = process.platform === "win32" ? ".exe" : "";
 const RESOURCE_ROOT = app.isPackaged ? process.resourcesPath : __dirname;
 const WHISPER_DIR = path.join(RESOURCE_ROOT, "whisper.cpp");
+const BUNDLED_MODELS_DIR = path.join(WHISPER_DIR, "models");
 const LLAMA_DIR = path.join(RESOURCE_ROOT, "llama");
 
 const firstExisting = (paths) => paths.find((p) => fs.existsSync(p)) || null;
@@ -641,12 +644,17 @@ function downloadLlamaModel() {
 // ---------------------------------------------------------------------------
 
 const MODEL_OPTIONS = [
+  { id: "ggml-nava-q5_0.bin", label: "Nava (q5_0)", desc: "Persian only, used automatically for Persian" },
   { id: "ggml-tiny-q5_1.bin", label: "Tiny (q5_1)", desc: "Fastest, lowest accuracy" },
-  { id: "ggml-base-q5_1.bin", label: "Base (q5_1)", desc: "Balanced speed and accuracy" },
+  { id: "ggml-base-q5_1.bin", label: "Base (q5_1)", desc: "Default, balanced speed and accuracy" },
   { id: "ggml-small.bin", label: "Small", desc: "Most accurate, slowest on CPU" },
 ];
 
 const DEFAULT_MODEL = "ggml-base-q5_1.bin";
+
+// Nava is fine-tuned for Persian only. It is used automatically whenever
+// Persian is the active language; every other language uses the chosen model.
+const PERSIAN_MODEL = "ggml-nava-q5_0.bin";
 
 // ---------------------------------------------------------------------------
 // Languages: a primary language and an optional secondary one.
@@ -792,6 +800,15 @@ function getActiveLanguage() {
   return secondary && config.activeLanguage === "secondary" ? secondary : primary;
 }
 
+// Short message shown in the notch. kind: "info" or "error".
+function notchNotice(text, kind = "info") {
+  if (notchWin && !notchWin.isDestroyed()) {
+    notchWin.webContents.send("notch-message", { text, kind });
+  }
+}
+
+const PERSIAN_MISSING_TEXT = "Persian model not downloaded. Download it on the Home page.";
+
 function getLanguageLabel(id) {
   return LANGUAGE_OPTIONS.find((l) => l.id === id)?.label || id;
 }
@@ -813,6 +830,11 @@ function switchLanguage() {
 
   console.log(`[Voca] ${message}`);
 
+  if (getActiveLanguage() === "fa" && !navaModel.modelPath(BUNDLED_MODELS_DIR)) {
+    notchNotice(PERSIAN_MISSING_TEXT, "info");
+    return;
+  }
+
   // Reuse the notch's result bubble as a short on-screen confirmation.
   if (notchWin && !notchWin.isDestroyed()) {
     notchWin.webContents.send("transcription-result", message);
@@ -823,9 +845,18 @@ function isValidModelId(id) {
   return MODEL_OPTIONS.some((m) => m.id === id);
 }
 
-function getModelPath() {
-  const id = isValidModelId(config.model) ? config.model : DEFAULT_MODEL;
-  const modelPath = path.join(WHISPER_DIR, "models", id);
+function getModelPath(lang = getActiveLanguage()) {
+  if (lang === "fa") {
+    const navaPath = navaModel.modelPath(BUNDLED_MODELS_DIR);
+    if (navaPath) return navaPath;
+  }
+
+  // Nava only handles Persian, so never use it as the general model.
+  const chosen =
+    isValidModelId(config.model) && config.model !== PERSIAN_MODEL
+      ? config.model
+      : DEFAULT_MODEL;
+  const modelPath = path.join(WHISPER_DIR, "models", chosen);
 
   if (!fs.existsSync(modelPath)) {
     console.error("[Voca] Whisper model not found at:", modelPath);
@@ -881,6 +912,8 @@ const DEFAULT_CONFIG = {
   activeAccountId: null,
   saveHistoryToFile: false, // also append dictations to a .md file
   localAiEnabled: true, // run the local Qwen3 model for the Note Taker
+  stickyMode: false, // tap once to start recording, tap again to stop
+  speakerDetection: false,
 };
 
 const CONFIG_PATH = path.join(app.getPath("userData"), "voca-config.json");
@@ -1706,7 +1739,51 @@ function setupIpc() {
 
     saveConfig(config);
 
+    // Tell the user right away if Persian needs its model first.
+    if (getActiveLanguage() === "fa" && !navaModel.modelPath(BUNDLED_MODELS_DIR)) {
+      notchNotice(PERSIAN_MISSING_TEXT, "info");
+    }
+
     return config;
+  });
+
+  ipcMain.handle("set-sticky-mode", (_event, on) => {
+    config.stickyMode = !!on;
+    stickyRecording = false;
+    saveConfig(config);
+    return config;
+  });
+
+  // Persian (Nava) model: downloaded on demand, not bundled in the installer.
+  ipcMain.handle("get-nava-status", () =>
+    navaModel.status(BUNDLED_MODELS_DIR)
+  );
+
+  ipcMain.handle("download-nava", () => {
+    navaModel.startDownload(BUNDLED_MODELS_DIR);
+    return navaModel.status(BUNDLED_MODELS_DIR);
+  });
+
+  ipcMain.handle("cancel-nava-download", () => {
+    navaModel.cancelDownload();
+    return navaModel.status(BUNDLED_MODELS_DIR);
+  });
+
+  ipcMain.handle("delete-nava-model", () => {
+    navaModel.deleteModel();
+    return navaModel.status(BUNDLED_MODELS_DIR);
+  });
+
+  ipcMain.handle("set-speaker-detection", (_event, on) => {
+    config.speakerDetection = !!on;
+    saveConfig(config);
+    return config;
+  });
+
+  // Speaker detection is not implemented yet. Reply with no turns so the
+  // Note Taker does not wait forever for an answer.
+  ipcMain.on("meeting-diarize", (event, id) => {
+    event.sender.send("meeting-speakers", id, []);
   });
 
   ipcMain.handle("set-model", (_event, modelId) => {
@@ -2659,18 +2736,31 @@ function runWhisper(wavPath, lang, onResult) {
     if (onResult) onResult(text);
   };
 
+  // Persian needs the separately downloaded Nava model.
+  if (lang === "fa" && !navaModel.modelPath(BUNDLED_MODELS_DIR)) {
+    console.error("[Voca]", PERSIAN_MISSING_TEXT);
+    fs.unlink(wavPath, () => {});
+
+    if (onResult) {
+      report(null);
+    } else {
+      notchNotice(PERSIAN_MISSING_TEXT, "error");
+    }
+    return;
+  }
+
   console.log(`[Voca] Transcribing with Whisper (language: ${lang})...`);
 
   const args = [
     "-m",
-    getModelPath(),
+    getModelPath(lang),
     "-f",
     wavPath,
     "-nt", // no timestamps, plain text only
     "-l",
     lang,
   ];
-
+console.log("[Voca] Using model:", getModelPath(lang));
   let proc;
 
   try {
@@ -2812,6 +2902,32 @@ function setupKeyboard() {
 
     keyIsDown = true;
 
+    if (config.stickyMode) {
+      // Sticky: the first press starts recording, the next press stops it.
+      if (stickyRecording) {
+        stickyRecording = false;
+
+        if (altHoldTimer) {
+          // Stopped before the start delay ran out: nothing was started.
+          clearTimeout(altHoldTimer);
+          altHoldTimer = null;
+        } else if (notchWin && !notchWin.isDestroyed()) {
+          notchWin.webContents.send("alt-state", false);
+        }
+      } else {
+        stickyRecording = true;
+
+        altHoldTimer = setTimeout(() => {
+          altHoldTimer = null;
+          if (stickyRecording && notchWin && !notchWin.isDestroyed()) {
+            maskMenuActivation();
+            notchWin.webContents.send("alt-state", true);
+          }
+        }, 100);
+      }
+      return;
+    }
+
     altHoldTimer = setTimeout(() => {
       if (keyIsDown && notchWin && !notchWin.isDestroyed()) {
         // Stop Alt / Win from opening the target app's menu.
@@ -2858,6 +2974,9 @@ function setupKeyboard() {
 
     keyIsDown = false;
 
+    // Sticky mode: releasing the key does nothing; the next press stops.
+    if (config.stickyMode) return;
+
     if (altHoldTimer) {
       clearTimeout(altHoldTimer);
       altHoldTimer = null;
@@ -2877,6 +2996,7 @@ function setupKeyboard() {
 let altHoldTimer = null;
 let keyIsDown = false;
 let languageSwitchHeld = false;
+let stickyRecording = false;
 
 // ---------------------------------------------------------------------------
 // App lifecycle
@@ -2927,6 +3047,7 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   uIOhook.stop();
+  navaModel.cancelDownload();
   cancelLlamaDownload();
   stopLlamaServer();
 

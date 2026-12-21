@@ -1117,3 +1117,105 @@ kbd,
   background: #75b58b;
   transition: width .4s ease;
 }
+
+/* ================================
+   PERSIAN MODEL CARD (nava-*)
+================================ */
+
+.nava-description {
+  margin: 12px 0 0;
+  color: #6b7180;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.nava-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nava-pill-idle {
+  background: #f3f4f7;
+  border-color: #e1e4ea;
+  color: #5b6170;
+}
+
+.nava-pill-busy {
+  background: #eef4ff;
+  border-color: #cfdcf7;
+  color: #2f5fd0;
+}
+
+.nava-pill-ok {
+  background: #e9f8ef;
+  border-color: #bfe6cf;
+  color: #1e7a46;
+}
+
+.nava-pill-error {
+  background: #fdecec;
+  border-color: #f5c9c6;
+  color: #b3362f;
+}
+
+.nava-progress {
+  margin-top: 16px;
+}
+
+.nava-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #eef0f4;
+  overflow: hidden;
+}
+
+.nava-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #2f5fd0;
+  transition: width 0.3s ease;
+}
+
+.nava-progress-text {
+  display: block;
+  margin-top: 8px;
+  color: #9a9fab;
+  font-size: 12px;
+}
+
+.nava-error {
+  margin: 14px 0 0;
+  color: #b3362f;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.nava-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.nava-hint {
+  margin: 14px 0 0;
+  color: #9a9fab;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+/* Follow the chosen notch font, like the other text on this page. */
+.nava-description,
+.nava-pill,
+.nava-progress-text,
+.nava-error,
+.nava-hint {
+  font-family: var(--notch-font, var(--font-geist-pixel-square)), sans-serif !important;
+}

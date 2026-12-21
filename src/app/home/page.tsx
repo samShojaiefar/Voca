@@ -56,6 +56,15 @@ type LocalAiStatus = {
   };
 };
 
+// Persian (Nava) model status (see nava-download.js: get-nava-status)
+type NavaStatus = {
+  installed: boolean;
+  state: "idle" | "downloading" | "error";
+  received: number;
+  total: number;
+  error: string | null;
+};
+
 const formatMegabytes = (bytes: number) =>
   `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
 
@@ -155,6 +164,11 @@ export default function HomePage() {
   // ---- local AI (model download) ----
 
   const [aiStatus, setAiStatus] = useState<LocalAiStatus | null>(null);
+
+  // ---- Persian model (Nava), downloaded separately ----
+
+  const [navaStatus, setNavaStatus] = useState<NavaStatus | null>(null);
+  const [navaConfirmDelete, setNavaConfirmDelete] = useState(false);
 
   // ========================================
   // LOAD DATA
@@ -296,6 +310,41 @@ export default function HomePage() {
     };
   }, []);
 
+  // Persian model: poll the status. Fast while downloading, slow otherwise.
+  // If main.js is older than this page, navaStatus stays null and the card hides.
+  useEffect(() => {
+    const api = voca();
+
+    if (!api?.getNavaStatus) return;
+
+    let cancelled = false;
+    let timer: number | undefined;
+
+    async function refresh() {
+      try {
+        const status: NavaStatus = await api.getNavaStatus();
+
+        if (cancelled) return;
+
+        setNavaStatus(status);
+
+        timer = window.setTimeout(
+          refresh,
+          status.state === "downloading" ? 500 : 5000,
+        );
+      } catch {
+        // main.js does not have the Persian model handlers yet
+      }
+    }
+
+    refresh();
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   // Apply the chosen font to the whole page, including the clear-history modal.
   useEffect(() => {
     document.documentElement.style.setProperty(
@@ -422,6 +471,27 @@ export default function HomePage() {
     }
   };
 
+  const navaAction = async (run: () => Promise<NavaStatus>) => {
+    try {
+      setNavaStatus(await run());
+    } catch (error) {
+      console.error("Persian model action failed:", error);
+    }
+  };
+
+  const navaPercent =
+    navaStatus && navaStatus.total > 0
+      ? Math.min(100, (navaStatus.received / navaStatus.total) * 100)
+      : 0;
+
+  const navaPill = (() => {
+    if (!navaStatus) return { label: "", tone: "idle" };
+    if (navaStatus.state === "downloading") return { label: "Downloading", tone: "busy" };
+    if (navaStatus.installed) return { label: "Installed", tone: "ok" };
+    if (navaStatus.state === "error") return { label: "Failed", tone: "error" };
+    return { label: "Not installed", tone: "idle" };
+  })();
+
   // Label for the status pill. Ready only when the server answers.
   const aiLabel = (() => {
     if (!aiStatus) return "";
@@ -546,6 +616,109 @@ export default function HomePage() {
           </p>
         </section>
 
+
+        {/* =========================================
+          PERSIAN MODEL (downloaded on demand)
+      ========================================= */}
+
+        {navaStatus && (
+          <section className="dashboard-card">
+            <div className="dashboard-header">
+              <h2>Persian model</h2>
+
+              <span className={`nava-pill nava-pill-${navaPill.tone}`}>
+                {navaPill.label}
+              </span>
+            </div>
+
+            <p className="nava-description">
+              Nava is a speech model for Persian, about 530 MB. It is downloaded
+              only when you need it, so the app stays small. Other languages
+              work without it.
+            </p>
+
+            {navaStatus.state === "downloading" && (
+              <div className="nava-progress" role="progressbar" aria-valuenow={Math.round(navaPercent)} aria-valuemin={0} aria-valuemax={100}>
+                <div className="nava-progress-track">
+                  <div
+                    className="nava-progress-fill"
+                    style={{ width: `${navaPercent}%` }}
+                  />
+                </div>
+
+                <span className="nava-progress-text">
+                  {navaStatus.total > 0
+                    ? `${formatMegabytes(navaStatus.received)} of ${formatMegabytes(navaStatus.total)}`
+                    : "Connecting..."}
+                </span>
+              </div>
+            )}
+
+            {navaStatus.state === "error" && navaStatus.error && (
+              <p className="nava-error" role="alert">
+                {navaStatus.error}
+              </p>
+            )}
+
+            <div className="nava-actions">
+              {!navaStatus.installed && navaStatus.state === "downloading" && (
+                <button
+                  className="dashboard-btn"
+                  onClick={() => navaAction(() => voca().cancelNavaDownload())}
+                >
+                  Cancel
+                </button>
+              )}
+
+              {!navaStatus.installed && navaStatus.state !== "downloading" && (
+                <button
+                  className="dashboard-btn primary"
+                  onClick={() => navaAction(() => voca().downloadNava())}
+                >
+                  {navaStatus.state === "error"
+                    ? "Try again"
+                    : "Download (530 MB)"}
+                </button>
+              )}
+
+              {navaStatus.installed && !navaConfirmDelete && (
+                <button
+                  className="dashboard-btn danger"
+                  onClick={() => setNavaConfirmDelete(true)}
+                >
+                  Delete model
+                </button>
+              )}
+
+              {navaStatus.installed && navaConfirmDelete && (
+                <>
+                  <button
+                    className="dashboard-btn"
+                    onClick={() => setNavaConfirmDelete(false)}
+                  >
+                    Keep
+                  </button>
+
+                  <button
+                    className="dashboard-btn danger"
+                    onClick={async () => {
+                      setNavaConfirmDelete(false);
+                      await navaAction(() => voca().deleteNavaModel());
+                    }}
+                  >
+                    Delete 530 MB
+                  </button>
+                </>
+              )}
+            </div>
+
+            <p className="nava-hint">
+              {navaStatus.installed
+                ? "Installed. Voca uses it automatically when Persian is the dictation language."
+                : "Download it once. Dictation in Persian needs it; you can keep using other languages without it."}
+            </p>
+          </section>
+        )}
 
         {/* =========================================
           SETUP

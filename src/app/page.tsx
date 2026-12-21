@@ -687,6 +687,24 @@ export default function Home() {
     };
   }, [showResult]);
 
+  // Short notices from main.js, e.g. "Persian model not downloaded".
+  useEffect(() => {
+    const unsubscribe = (window as any).voca?.onNotchMessage?.(
+      (msg: { text: string; kind: "info" | "error" }) => {
+        if (processingTimeoutRef.current) {
+          clearTimeout(processingTimeoutRef.current);
+          processingTimeoutRef.current = null;
+        }
+
+        showResult(msg.text, msg.kind === "error" ? "error" : "info");
+      },
+    );
+
+    return () => {
+      unsubscribe?.();
+    };
+  }, [showResult]);
+
   const config = THEMES[theme] ?? THEMES[ACTIVE_THEME];
 
   const live =

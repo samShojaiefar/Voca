@@ -177,6 +177,34 @@ contextBridge.exposeInMainWorld("voca", {
   deleteLocalAiModel: () => ipcRenderer.invoke("delete-local-ai-model"),
 
   // -------------------------------------------------------
+  // Persian (Nava) model: separate on-demand download
+  // -------------------------------------------------------
+
+  getNavaStatus: () => ipcRenderer.invoke("get-nava-status"),
+
+  downloadNava: () => ipcRenderer.invoke("download-nava"),
+
+  cancelNavaDownload: () => ipcRenderer.invoke("cancel-nava-download"),
+
+  deleteNavaModel: () => ipcRenderer.invoke("delete-nava-model"),
+
+  // -------------------------------------------------------
+  // Notch notices (e.g. Persian model not downloaded)
+  // -------------------------------------------------------
+
+  onNotchMessage: (callback) => {
+    const handler = (_event, msg) => {
+      callback(msg);
+    };
+
+    ipcRenderer.on("notch-message", handler);
+
+    return () => {
+      ipcRenderer.removeListener("notch-message", handler);
+    };
+  },
+
+  // -------------------------------------------------------
   // Accounts (main page)
   // -------------------------------------------------------
 
