@@ -59,12 +59,13 @@ type LocalAiStatus = {
 // Persian (Nava) model status (see nava-download.js: get-nava-status)
 type NavaStatus = {
   installed: boolean;
+  downloaded: boolean;
+  bundled: boolean;
   state: "idle" | "downloading" | "error";
   received: number;
   total: number;
   error: string | null;
 };
-
 const formatMegabytes = (bytes: number) =>
   `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
 
@@ -473,9 +474,17 @@ export default function HomePage() {
 
   const navaAction = async (run: () => Promise<NavaStatus>) => {
     try {
-      setNavaStatus(await run());
+      const status = await run();
+      setNavaStatus(status);
+      setNavaConfirmDelete(false);
     } catch (error) {
       console.error("Persian model action failed:", error);
+
+      try {
+        setNavaStatus(await voca().getNavaStatus());
+      } catch (refreshError) {
+        console.error("Could not refresh Persian model status:", refreshError);
+      }
     }
   };
 
@@ -486,7 +495,8 @@ export default function HomePage() {
 
   const navaPill = (() => {
     if (!navaStatus) return { label: "", tone: "idle" };
-    if (navaStatus.state === "downloading") return { label: "Downloading", tone: "busy" };
+    if (navaStatus.state === "downloading")
+      return { label: "Downloading", tone: "busy" };
     if (navaStatus.installed) return { label: "Installed", tone: "ok" };
     if (navaStatus.state === "error") return { label: "Failed", tone: "error" };
     return { label: "Not installed", tone: "idle" };
@@ -616,7 +626,6 @@ export default function HomePage() {
           </p>
         </section>
 
-
         {/* =========================================
           PERSIAN MODEL (downloaded on demand)
       ========================================= */}
@@ -638,7 +647,13 @@ export default function HomePage() {
             </p>
 
             {navaStatus.state === "downloading" && (
-              <div className="nava-progress" role="progressbar" aria-valuenow={Math.round(navaPercent)} aria-valuemin={0} aria-valuemax={100}>
+              <div
+                className="nava-progress"
+                role="progressbar"
+                aria-valuenow={Math.round(navaPercent)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
                 <div className="nava-progress-track">
                   <div
                     className="nava-progress-fill"
@@ -680,7 +695,6 @@ export default function HomePage() {
                     : "Download (530 MB)"}
                 </button>
               )}
-
               {navaStatus.installed && !navaConfirmDelete && (
                 <button
                   className="dashboard-btn danger"
@@ -701,12 +715,9 @@ export default function HomePage() {
 
                   <button
                     className="dashboard-btn danger"
-                    onClick={async () => {
-                      setNavaConfirmDelete(false);
-                      await navaAction(() => voca().deleteNavaModel());
-                    }}
+                    onClick={() => navaAction(() => voca().deleteNavaModel())}
                   >
-                    Delete 530 MB
+                    Delete permanently
                   </button>
                 </>
               )}

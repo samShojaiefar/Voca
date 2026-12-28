@@ -5,7 +5,7 @@ const fs = require("fs");
 const https = require("https");
 const { once } = require("events");
 
-const NAVA_FILE = "ggml-nava-q5_0.bin"; // about 530 MB
+const NAVA_FILE = "ggml-nava-q5_0.bin"; 
 const NAVA_SOURCES = [
   {
     name: "Hugging Face",
@@ -17,7 +17,7 @@ const NAVA_SOURCES = [
   },
 ];
 
-const MIN_VALID_BYTES = 100 * 1024 * 1024; // anything smaller is not this model
+const MIN_VALID_BYTES = 100 * 1024 * 1024;
 const ATTEMPTS_PER_SOURCE = 3;
 const CONNECT_TIMEOUT_MS = 20_000;
 const STALL_TIMEOUT_MS = 30_000;

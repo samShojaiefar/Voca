@@ -2751,6 +2751,9 @@ function runWhisper(wavPath, lang, onResult) {
 
   console.log(`[Voca] Transcribing with Whisper (language: ${lang})...`);
 
+  // NVIDIA RTX 3050 is Vulkan device 1. Device 0 is the Intel iGPU.
+  const WHISPER_GPU_DEVICE = "1";
+
   const args = [
     "-m",
     getModelPath(lang),
@@ -2759,8 +2762,10 @@ function runWhisper(wavPath, lang, onResult) {
     "-nt", // no timestamps, plain text only
     "-l",
     lang,
+    "-dev",
+    WHISPER_GPU_DEVICE,
   ];
-console.log("[Voca] Using model:", getModelPath(lang));
+  console.log("[Voca] Using model:", getModelPath(lang));
   let proc;
 
   try {
