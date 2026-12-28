@@ -3,6 +3,7 @@ import { ArrowLeft, Check, ChevronDown, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import "@/app/home/page.css";
+import AiModels from "./AiModels";
 // ========================================
 // TYPES
 // ========================================
@@ -509,6 +510,8 @@ const Accessibility = () => {
           <ArrowLeft color="#2d2d2d" aria-hidden />
         </button>
       </div>
+
+      <AiModels />
 
       {/* =========================================
           HOT KEY

@@ -180,6 +180,11 @@ contextBridge.exposeInMainWorld("voca", {
   // Persian (Nava) model: separate on-demand download
   // -------------------------------------------------------
 
+  getSpeechModels: () => ipcRenderer.invoke("get-speech-models"),
+
+  speechModelAction: (id, action) =>
+    ipcRenderer.invoke("speech-model-action", id, action),
+
   getNavaStatus: () => ipcRenderer.invoke("get-nava-status"),
 
   downloadNava: () => ipcRenderer.invoke("download-nava"),

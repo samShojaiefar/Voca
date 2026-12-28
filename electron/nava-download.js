@@ -1,28 +1,21 @@
-
 const { app } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const https = require("https");
 const { once } = require("events");
 
-const NAVA_FILE = "ggml-nava-q5_0.bin"; 
-const NAVA_SOURCES = [
-  {
-    name: "Hugging Face",
-    url: `https://huggingface.co/Nimruz/Nava-ggml/resolve/main/${NAVA_FILE}`,
-  },
-  {
-    name: "mirror",
-    url: `https://hf-mirror.com/Nimruz/Nava-ggml/resolve/main/${NAVA_FILE}`,
-  },
-];
-
-const MIN_VALID_BYTES = 100 * 1024 * 1024;
 const ATTEMPTS_PER_SOURCE = 3;
 const CONNECT_TIMEOUT_MS = 20_000;
 const STALL_TIMEOUT_MS = 30_000;
 const BACKOFF_MS = 1500;
 const REDIRECT_LIMIT = 5;
+
+// One independent downloader per model file.
+function createDownloader(NAVA_FILE, repo, MIN_VALID_BYTES) {
+const NAVA_SOURCES = [
+  { name: "Hugging Face", url: `https://huggingface.co/${repo}/resolve/main/${NAVA_FILE}` },
+  { name: "mirror", url: `https://hf-mirror.com/${repo}/resolve/main/${NAVA_FILE}` },
+];
 
 const modelsDir = () => path.join(app.getPath("userData"), "whisper-models");
 const destPath = () => path.join(modelsDir(), NAVA_FILE);
@@ -78,7 +71,7 @@ function fail(message) {
   };
   job = null;
   // The .part file is kept so "Try again" can resume from it.
-  console.error("[Voca] Persian model download failed:", message);
+  console.error(`[Voca] ${NAVA_FILE} download failed:`, message);
 }
 
 function cancelDownload() {
@@ -94,11 +87,29 @@ function cancelDownload() {
   fs.rmSync(partPath(), { force: true });
 }
 
-function deleteModel() {
+// Removes every copy that modelPath() would count as installed.
+function deleteModel(bundledDir) {
   cancelDownload();
-  fs.rmSync(destPath(), { force: true });
-  fs.rmSync(partPath(), { force: true });
+
+  const files = [destPath(), partPath()];
+  if (bundledDir) files.push(path.join(bundledDir, NAVA_FILE));
+
   state = { state: "idle", received: 0, total: 0, error: null };
+
+  for (const file of files) {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch (err) {
+      // Usually the file is in use (Windows) or the folder is read-only.
+      console.error("[Voca] Could not delete", file, err);
+      state = {
+        state: "error",
+        received: 0,
+        total: 0,
+        error: `Could not delete the model (${err.code || err.message}).`,
+      };
+    }
+  }
 }
 
 // Opens the response, following redirects. Asks for bytes from `start` onward.
@@ -229,7 +240,7 @@ async function runDownload(j) {
         }
 
         console.warn(
-          `[Voca] Persian model from ${source.name} failed (attempt ${attempt}): ${err.message}`
+          `[Voca] ${NAVA_FILE} from ${source.name} failed (attempt ${attempt}): ${err.message}`
         );
 
         if (attempt < ATTEMPTS_PER_SOURCE) {
@@ -269,7 +280,7 @@ function startDownload(bundledDir) {
 
       job = null;
       state = { state: "idle", received: 0, total: 0, error: null };
-      console.log("[Voca] Persian (Nava) model downloaded.");
+      console.log(`[Voca] ${NAVA_FILE} downloaded.`);
     },
     (err) => {
       if (j.cancelled || job !== j) return;
@@ -279,10 +290,10 @@ function startDownload(bundledDir) {
   );
 }
 
+return { modelPath, status, startDownload, cancelDownload, deleteModel };
+}
+
 module.exports = {
-  modelPath,
-  status,
-  startDownload,
-  cancelDownload,
-  deleteModel,
+  ...createDownloader("ggml-nava-q5_0.bin", "Nimruz/Nava-ggml", 100 * 1024 * 1024),
+  createDownloader,
 };

@@ -22,6 +22,17 @@ const { spawn } = require("child_process");
 const { uIOhook, UiohookKey } = require("uiohook-napi");
 const navaModel = require("./nava-download");
 
+// Every speech model that can be downloaded from the Accessibility page.
+const MB = 1024 * 1024;
+const whisperModel = (file, minBytes) =>
+  navaModel.createDownloader(file, "ggerganov/whisper.cpp", minBytes);
+const SPEECH_MODELS = {
+  "ggml-tiny-q5_1.bin": whisperModel("ggml-tiny-q5_1.bin", 25 * MB),
+  "ggml-base-q5_1.bin": whisperModel("ggml-base-q5_1.bin", 50 * MB),
+  "ggml-small.bin": whisperModel("ggml-small.bin", 400 * MB),
+  "ggml-nava-q5_0.bin": navaModel,
+};
+
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -856,7 +867,9 @@ function getModelPath(lang = getActiveLanguage()) {
     isValidModelId(config.model) && config.model !== PERSIAN_MODEL
       ? config.model
       : DEFAULT_MODEL;
-  const modelPath = path.join(WHISPER_DIR, "models", chosen);
+  const modelPath =
+    SPEECH_MODELS[chosen].modelPath(BUNDLED_MODELS_DIR) ||
+    path.join(BUNDLED_MODELS_DIR, chosen);
 
   if (!fs.existsSync(modelPath)) {
     console.error("[Voca] Whisper model not found at:", modelPath);
@@ -1715,7 +1728,7 @@ function setupIpc() {
   ipcMain.handle("get-model-options", () =>
     MODEL_OPTIONS.map((m) => ({
       ...m,
-      installed: fs.existsSync(path.join(WHISPER_DIR, "models", m.id)),
+      installed: !!SPEECH_MODELS[m.id].modelPath(BUNDLED_MODELS_DIR),
     }))
   );
 
@@ -1754,6 +1767,26 @@ function setupIpc() {
     return config;
   });
 
+  const speechStatus = () =>
+    Object.entries(SPEECH_MODELS).map(([id, model]) => ({
+      id,
+      ...model.status(BUNDLED_MODELS_DIR),
+      bundled: fs.existsSync(path.join(BUNDLED_MODELS_DIR, id)),
+    }));
+
+  ipcMain.handle("get-speech-models", () => speechStatus());
+
+  ipcMain.handle("speech-model-action", (_event, id, action) => {
+    const model = Object.hasOwn(SPEECH_MODELS, id) ? SPEECH_MODELS[id] : null;
+
+    if (model && action === "download") model.startDownload(BUNDLED_MODELS_DIR);
+    if (model && action === "cancel") model.cancelDownload();
+    // Only the downloaded copy: the app needs its bundled models.
+    if (model && action === "delete") model.deleteModel();
+
+    return speechStatus();
+  });
+
   // Persian (Nava) model: downloaded on demand, not bundled in the installer.
   ipcMain.handle("get-nava-status", () =>
     navaModel.status(BUNDLED_MODELS_DIR)
@@ -1770,7 +1803,7 @@ function setupIpc() {
   });
 
   ipcMain.handle("delete-nava-model", () => {
-    navaModel.deleteModel();
+    navaModel.deleteModel(BUNDLED_MODELS_DIR);
     return navaModel.status(BUNDLED_MODELS_DIR);
   });
 
@@ -3052,7 +3085,7 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   uIOhook.stop();
-  navaModel.cancelDownload();
+  Object.values(SPEECH_MODELS).forEach((model) => model.cancelDownload());
   cancelLlamaDownload();
   stopLlamaServer();
 

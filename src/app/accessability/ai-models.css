@@ -1,0 +1,13 @@
+.aim-intro { margin: 0 0 16px; color: #6b7280; font-size: 12px; }
+.aim-group { margin: 16px 0 8px; font-size: 12px; font-weight: 600; }
+.aim-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.aim-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 12px; border: 1px solid #eef0f4; border-radius: 10px;
+}
+.aim-info { display: flex; flex: 1 1 180px; min-width: 0; flex-direction: column; gap: 4px; font-size: 12px; }
+.aim-info span, .aim-note, .aim-progress span { color: #6b7280; font-size: 12px; }
+.aim-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aim-progress { display: flex; flex-basis: 100%; align-items: center; gap: 10px; }
+.aim-progress progress { flex: 1; min-width: 0; height: 6px; accent-color: #75b58b; }
+.aim-error { flex-basis: 100%; margin: 0; color: #b4534c; font-size: 12px; }
