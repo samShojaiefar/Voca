@@ -11,13 +11,13 @@ const BACKOFF_MS = 1500;
 const REDIRECT_LIMIT = 5;
 
 // One independent downloader per model file.
-function createDownloader(NAVA_FILE, repo, MIN_VALID_BYTES) {
+function createDownloader(NAVA_FILE, repo, MIN_VALID_BYTES, folder = "whisper-models") {
 const NAVA_SOURCES = [
   { name: "Hugging Face", url: `https://huggingface.co/${repo}/resolve/main/${NAVA_FILE}` },
   { name: "mirror", url: `https://hf-mirror.com/${repo}/resolve/main/${NAVA_FILE}` },
 ];
 
-const modelsDir = () => path.join(app.getPath("userData"), "whisper-models");
+const modelsDir = () => path.join(app.getPath("userData"), folder);
 const destPath = () => path.join(modelsDir(), NAVA_FILE);
 const partPath = () => destPath() + ".part";
 

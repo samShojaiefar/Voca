@@ -33,6 +33,22 @@ const SPEECH_MODELS = {
   "ggml-nava-q5_0.bin": navaModel,
 };
 
+// Writing assistant models. Add a line here (and in AiModels.tsx) for more.
+const llm = (repo, file, minMB) => [
+  file,
+  navaModel.createDownloader(file, repo, minMB * MB, "ai-models"),
+];
+const LLM_MODELS = Object.fromEntries([
+  llm("unsloth/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf", 2200),
+  llm("unsloth/Qwen3.5-2B-GGUF", "Qwen3.5-2B-Q4_K_M.gguf", 1000),
+  llm("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-Q4_K_M.gguf", 4800),
+  llm("unsloth/Qwen3.5-4B-GGUF", "Qwen3.5-4B-Q4_K_M.gguf", 2300),
+  llm("unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF", "DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf", 900),
+  llm("bartowski/Llama-3.2-3B-Instruct-GGUF", "Llama-3.2-3B-Instruct-Q4_K_M.gguf", 1700),
+  llm("unsloth/gemma-3-4b-it-GGUF", "gemma-3-4b-it-Q4_K_M.gguf", 2200),
+]);
+const ALL_MODELS = { ...SPEECH_MODELS, ...LLM_MODELS };
+
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -144,7 +160,15 @@ function setLlamaError(message) {
 // Model and binary lookup
 // ---------------------------------------------------------------------------
 
+// The model picked on the Accessibility page, otherwise the default one.
 function findLlamaModel() {
+  const picked = Object.hasOwn(LLM_MODELS, config.aiModel)
+    ? LLM_MODELS[config.aiModel].modelPath()
+    : null;
+  return picked || findDefaultModel();
+}
+
+function findDefaultModel() {
   return firstExisting([
     LLAMA_MODEL_DIR_PATH,
     LLAMA_DOWNLOAD_PATH,
@@ -609,7 +633,7 @@ async function runLlamaDownload(job) {
 
 function downloadLlamaModel() {
   if (llamaDownload.state === "downloading") return;
-  if (findLlamaModel()) return; // already installed
+  if (findDefaultModel()) return; // already installed
 
   try {
     fs.mkdirSync(path.dirname(LLAMA_DOWNLOAD_PATH), { recursive: true });
@@ -1681,6 +1705,7 @@ function setupIpc() {
     state: llamaState,
     port: LLAMA_PORT,
     modelInstalled: !!findLlamaModel(),
+    defaultInstalled: !!findDefaultModel(),
     lastError: llamaLastError,
     download: { ...llamaDownload },
   });
@@ -1768,21 +1793,41 @@ function setupIpc() {
   });
 
   const speechStatus = () =>
-    Object.entries(SPEECH_MODELS).map(([id, model]) => ({
+    Object.entries(ALL_MODELS).map(([id, model]) => ({
       id,
       ...model.status(BUNDLED_MODELS_DIR),
       bundled: fs.existsSync(path.join(BUNDLED_MODELS_DIR, id)),
     }));
 
+  const restartLlama = () => {
+    stopLlamaServer();
+    // Give the old process a moment to free the port.
+    setTimeout(() => {
+      if (config.localAiEnabled !== false) startLlamaServer();
+    }, 800);
+  };
+
+  ipcMain.handle("set-ai-model", (_event, id) => {
+    config.aiModel = Object.hasOwn(LLM_MODELS, id) ? id : "";
+    saveConfig(config);
+    restartLlama();
+    return config;
+  });
+
   ipcMain.handle("get-speech-models", () => speechStatus());
 
   ipcMain.handle("speech-model-action", (_event, id, action) => {
-    const model = Object.hasOwn(SPEECH_MODELS, id) ? SPEECH_MODELS[id] : null;
+    const model = Object.hasOwn(ALL_MODELS, id) ? ALL_MODELS[id] : null;
+
+    // A running server keeps its model file locked, so release it first.
+    const inUse = action === "delete" && config.aiModel === id;
+    if (inUse) stopLlamaServer();
 
     if (model && action === "download") model.startDownload(BUNDLED_MODELS_DIR);
     if (model && action === "cancel") model.cancelDownload();
     // Only the downloaded copy: the app needs its bundled models.
     if (model && action === "delete") model.deleteModel();
+    if (inUse) restartLlama();
 
     return speechStatus();
   });
@@ -3085,7 +3130,7 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   uIOhook.stop();
-  Object.values(SPEECH_MODELS).forEach((model) => model.cancelDownload());
+  Object.values(ALL_MODELS).forEach((model) => model.cancelDownload());
   cancelLlamaDownload();
   stopLlamaServer();
 

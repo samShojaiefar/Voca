@@ -987,7 +987,7 @@ export function LocalAiStep({
         <br />
         <br />
 
-        Approximately 650 MB. Nothing leaves your device.
+ Nothing leaves your device!
       </p>
 
       <div className="ai-card">
@@ -1026,9 +1026,11 @@ export function LocalAiStep({
           </p>
         )}
       </div>
-
       <p className="step-note">
-        You can download the model later from Note Taker.
+        button download Qwen3 0.6B
+      </p>
+      <p className="step-note">
+        You can download other models from Accessibility.
       </p>
 
       <StepActions
